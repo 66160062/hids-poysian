@@ -1,6 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsDate, IsNumber, IsOptional, IsString } from 'class-validator';
+import { IsBoolean, IsDate, IsNumber, IsOptional, IsString } from 'class-validator';
 
 export class CreateDailyReportRoundDto {
   @ApiProperty({
@@ -43,6 +43,16 @@ export class CreateDailyReportRoundDto {
   @Type(() => Date)
   @IsDate()
   scheduledDate: Date;
+
+  @ApiProperty({
+    description:
+      'Inspection already done outside the system; allows a past scheduled date',
+    example: false,
+    required: false,
+  })
+  @IsBoolean()
+  @IsOptional()
+  isBackdated?: boolean;
 
   @ApiProperty({
     description: 'Round status',

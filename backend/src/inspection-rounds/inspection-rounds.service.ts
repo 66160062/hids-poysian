@@ -1,3 +1,4 @@
+import { assertScheduledDateAllowed } from './round-date.util';
 import { Injectable, BadRequestException, Logger } from '@nestjs/common';
 import { CreateInspectionRoundDto } from './dto/create-inspection-round.dto';
 import { UpdateInspectionRoundDto } from './dto/update-inspection-round.dto';
@@ -80,15 +81,7 @@ export class InspectionRoundsService {
     createInspectionRoundDto: CreateInspectionRoundDto,
   ): Promise<InspectionRound> {
     if (createInspectionRoundDto.scheduledDate) {
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-
-      const scheduledDate = new Date(createInspectionRoundDto.scheduledDate);
-      scheduledDate.setHours(0, 0, 0, 0);
-
-      if (scheduledDate < today) {
-        throw new BadRequestException('ไม่สามารถเลือกวันนัดหมายย้อนหลังได้');
-      }
+      assertScheduledDateAllowed(createInspectionRoundDto.scheduledDate, false);
     }
 
     const job = await this.inspectionJobsRepo.findOneByOrFail({
@@ -439,21 +432,15 @@ export class InspectionRoundsService {
   }
 
   async update(id: number, updateInspectionRoundDto: UpdateInspectionRoundDto) {
-    if (updateInspectionRoundDto.scheduledDate) {
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-
-      const scheduledDate = new Date(updateInspectionRoundDto.scheduledDate);
-      scheduledDate.setHours(0, 0, 0, 0);
-
-      if (scheduledDate < today) {
-        throw new BadRequestException('ไม่สามารถเลือกวันนัดหมายย้อนหลังได้');
-      }
-    }
-
     const round = await this.inspectionRoundsRepo.findOneByOrFail({
       roundId: id,
     });
+    if (updateInspectionRoundDto.scheduledDate) {
+      assertScheduledDateAllowed(
+        updateInspectionRoundDto.scheduledDate,
+        round.isBackdated,
+      );
+    }
     Object.assign(round, updateInspectionRoundDto);
     return this.inspectionRoundsRepo.save(round);
   }

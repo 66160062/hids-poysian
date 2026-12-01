@@ -131,6 +131,10 @@ export default {
       'ผู้รับเหมาซ่อมแซมไปได้เพียง {percent}% ซึ่งยังไม่ถึงเกณฑ์ 50% คุณยืนยันที่จะสร้างรอบตรวจที่ 2 หรือไม่?',
     confirmCreate: 'ยืนยันสร้าง',
     selectDateRequired: 'กรุณาเลือกวันที่ตรวจ',
+    backdatedLabel: 'งานตรวจย้อนหลัง (ตรวจไปแล้ว)',
+    backdatedHint:
+      'เลือกวันที่ตรวจในอดีตได้ สำหรับงานที่ตรวจไปแล้วและต้องการบันทึกรายงานในระบบ',
+    backdatedBadge: 'ย้อนหลัง',
     selectTeamOrInspectorRequired: 'กรุณาเลือกทีม หรือ ผู้ตรวจอย่างน้อย 1 คน',
     selectInspectorRequired: 'กรุณาเลือกผู้ตรวจอย่างน้อย 1 คน',
     createRoundSuccess: 'สร้างรอบการตรวจที่ {number} สำเร็จ',

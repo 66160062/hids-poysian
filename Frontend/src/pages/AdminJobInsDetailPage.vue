@@ -493,6 +493,13 @@
                 </div>
                 <div class="text-grey-7 q-mt-xs" style="font-size: 11px">
                   {{ t('adminJobs.inspection.datePrefix') }} {{ round.date }}
+                  <q-badge
+                    v-if="round.isBackdated"
+                    outline
+                    color="grey-7"
+                    :label="t('adminJobs.inspection.backdatedBadge')"
+                    class="q-ml-xs"
+                  />
                 </div>
                 <div
                   v-if="round.inspectors && round.inspectors.length"
@@ -634,6 +641,16 @@
             <div class="text-caption text-grey-7 text-weight-bold q-mb-xs field-label">
               {{ t('adminJobs.inspection.scheduledDateLabel') }}
             </div>
+            <q-checkbox
+              v-model="isBackdated"
+              dense
+              :label="t('adminJobs.inspection.backdatedLabel')"
+              data-testid="round-backdated-checkbox"
+              @update:model-value="onBackdatedToggle"
+            />
+            <div class="text-caption text-grey-7 q-mb-sm">
+              {{ t('adminJobs.inspection.backdatedHint') }}
+            </div>
             <q-input
               borderless
               dense
@@ -659,6 +676,9 @@
                 />
               </q-popup-proxy>
             </q-input>
+            <div v-if="roundDateError" class="text-caption text-negative q-mt-xs">
+              {{ roundDateError }}
+            </div>
           </div>
 
           <!-- Time Field -->
@@ -920,6 +940,7 @@ interface RoundApiResponse {
   roundId: number;
   roundNumber: number;
   scheduledDate: string;
+  isBackdated?: boolean;
   status: string;
   teamMember?: {
     inspector?: { fullName?: string };
@@ -937,6 +958,7 @@ interface RoundView {
   id: number;
   roundNumber: number;
   date: string;
+  isBackdated: boolean;
   status: string;
   statusKey: string;
   inspectors?: string[];
@@ -1305,6 +1327,7 @@ const mapRoundToView = (round: RoundApiResponse) => {
     id: round.roundId,
     roundNumber: round.roundNumber,
     date: formatRoundDate(round.scheduledDate),
+    isBackdated: round.isBackdated ?? false,
     status: roundStatusCode(round.status),
     statusKey: round.status,
     inspectors,
@@ -1685,13 +1708,28 @@ const scheduledDate = ref('');
 const showDatePicker = ref(false);
 const timeInput = ref('09:00:00');
 
-const dateOptions = (dateStr: string) => {
+const isBackdated = ref(false);
+const roundDateError = ref('');
+
+const todayDateString = (sep: '/' | '-') => {
   const today = new Date();
   const year = today.getFullYear();
   const month = String(today.getMonth() + 1).padStart(2, '0');
   const day = String(today.getDate()).padStart(2, '0');
-  const todayStr = `${year}/${month}/${day}`;
-  return dateStr >= todayStr;
+  return [year, month, day].join(sep);
+};
+
+const dateOptions = (dateStr: string) => {
+  const todayStr = todayDateString('/');
+  return isBackdated.value ? dateStr <= todayStr : dateStr >= todayStr;
+};
+
+// ล้างวันที่ที่เลือกไว้ ถ้าหลังสลับ checkbox แล้วใช้ไม่ได้
+const onBackdatedToggle = () => {
+  roundDateError.value = '';
+  if (scheduledDate.value && !dateOptions(scheduledDate.value.replace(/-/g, '/'))) {
+    scheduledDate.value = '';
+  }
 };
 const assignmentMode = ref<'team' | 'individual'>('team');
 const selectedTeam = ref<number | null>(null);
@@ -1776,6 +1814,8 @@ const onCreateRound = () => {
 
 const openCreateRoundDialog = () => {
   scheduledDate.value = '';
+  isBackdated.value = false;
+  roundDateError.value = '';
   timeInput.value = '09:00:00';
   selectedInspectors.value = [];
 
@@ -1798,6 +1838,15 @@ const openCreateRoundDialog = () => {
   }
 
   showCreateRoundDialog.value = true;
+};
+
+// 400 จาก backend (วันที่ไม่ตรงกับโหมดย้อนหลัง) แสดงใต้ช่องวันที่
+const extractRoundDateError = (error: unknown): string => {
+  const res = (error as { response?: { status?: number; data?: { message?: string | string[] } } })
+    .response;
+  if (res?.status !== 400) return '';
+  const message = res.data?.message;
+  return (Array.isArray(message) ? message[0] : message) ?? '';
 };
 
 const submitCreateRound = async () => {
@@ -1835,11 +1884,13 @@ const submitCreateRound = async () => {
     return;
   }
 
+  roundDateError.value = '';
   isSubmittingRound.value = true;
   try {
     // 1. สร้างรอบการตรวจ โดยอิงจากโหมด
     interface RoundPayload {
       scheduledDate: string;
+      isBackdated: boolean;
       status: string;
       teamId?: number;
       inspectorId?: number;
@@ -1849,6 +1900,7 @@ const submitCreateRound = async () => {
       scheduledDate: timeInput.value
         ? `${scheduledDate.value} ${timeInput.value}`
         : scheduledDate.value,
+      isBackdated: isBackdated.value,
       status: 'SCHEDULED',
     };
 
@@ -1904,6 +1956,11 @@ const submitCreateRound = async () => {
     showCreateRoundDialog.value = false;
   } catch (error) {
     console.error('Failed to create round:', error);
+    const dateMessage = extractRoundDateError(error);
+    if (dateMessage) {
+      roundDateError.value = dateMessage;
+      return;
+    }
     $q.notify({
       message: t('adminJobs.inspection.createRoundFailed'),
       color: 'negative',

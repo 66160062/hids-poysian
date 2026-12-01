@@ -124,6 +124,10 @@ export default {
       'The contractor has only completed {percent}% repairs, which is below the 50% threshold. Are you sure you want to create round 2?',
     confirmCreate: 'Confirm Create',
     selectDateRequired: 'Please select an inspection date',
+    backdatedLabel: 'Backdated inspection (already done)',
+    backdatedHint:
+      'Pick a past inspection date for work that was already inspected and needs its report recorded in the system',
+    backdatedBadge: 'Backdated',
     selectTeamOrInspectorRequired: 'Please select a team or at least one inspector',
     selectInspectorRequired: 'Please select at least one inspector',
     createRoundSuccess: 'Round {number} created successfully',

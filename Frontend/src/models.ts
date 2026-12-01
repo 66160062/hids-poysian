@@ -29,6 +29,7 @@ export interface User {
 export interface InspectionRound {
   roundId: number;
   scheduledDate: string;
+  isBackdated?: boolean;
   status: string;
   roundNumber: string;
   inspectedAt?: string | null;

@@ -24,6 +24,9 @@ export class InspectionRound {
   @Column({ type: 'timestamp', nullable: true })
   scheduledDate!: Date;
 
+  @Column({ type: 'boolean', default: false })
+  isBackdated!: boolean;
+
   @Column({ type: 'varchar', length: 50, default: 'SCHEDULED' })
   status!: string;
 
