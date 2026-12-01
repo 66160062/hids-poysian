@@ -3,8 +3,10 @@
     :model-value="modelValue"
     @update:model-value="emit('update:modelValue', $event)"
     persistent
+    :maximized="$q.screen.lt.sm"
+    transition-show="slide-up"
   >
-    <q-card class="dialog-card">
+    <q-card class="dialog-card column no-wrap">
       <q-card-section class="dialog-header row items-center no-wrap">
         <div class="dialog-header-icon">
           <q-icon :name="isEditing ? 'edit' : 'person_add'" size="24px" />
@@ -18,7 +20,7 @@
       </q-card-section>
       <q-separator />
 
-      <q-card-section class="dialog-body">
+      <q-card-section class="dialog-body col">
         <q-form ref="formRef" @submit="onSave" class="q-gutter-md">
           <!-- Profile Image (Mock Upload) -->
           <div class="upload-zone row items-center">
@@ -224,7 +226,7 @@
       </q-card-section>
 
       <q-separator />
-      <q-card-actions class="dialog-footer q-gutter-sm">
+      <q-card-actions class="dialog-footer row no-wrap">
         <q-btn
           :label="t('components.adminUserFormDialog.cancel')"
           color="grey-8"
@@ -286,6 +288,7 @@
 <script setup lang="ts">
 import { ref, watch, computed, nextTick, type PropType } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useQuasar } from 'quasar';
 import type { QForm } from 'quasar';
 import { Cropper } from 'vue-advanced-cropper';
 import 'vue-advanced-cropper/dist/style.css';
@@ -293,6 +296,7 @@ import { useUserStore } from 'src/stores/useUser';
 import type { User } from 'src/models';
 
 const { t } = useI18n();
+const $q = useQuasar();
 const userStore = useUserStore();
 
 const formRef = ref<QForm | null>(null);
@@ -582,6 +586,8 @@ const onSave = async () => {
   border-radius: 20px;
   overflow: hidden;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.1);
+  max-height: 90vh;
+  max-height: 90dvh;
 }
 @media (min-width: 600px) {
   .dialog-card {
@@ -595,6 +601,7 @@ const onSave = async () => {
 }
 .dialog-header {
   padding: 20px 24px;
+  flex-shrink: 0;
 }
 .dialog-header-icon {
   width: 44px;
@@ -618,8 +625,9 @@ const onSave = async () => {
 }
 .dialog-body {
   padding: 22px 24px;
-  max-height: 62vh;
   overflow-y: auto;
+  min-height: 0;
+  -webkit-overflow-scrolling: touch;
 }
 .dialog-field-label {
   font-size: 13px;
@@ -638,13 +646,15 @@ const onSave = async () => {
 }
 .dialog-footer {
   padding: 16px 24px;
+  padding-bottom: calc(16px + env(safe-area-inset-bottom));
   background-color: #fafbfc;
+  flex-shrink: 0;
+  gap: 8px;
 }
 .dialog-btn {
   border-radius: 12px;
   height: 44px;
   font-weight: 600;
-  min-width: 120px;
 }
 .dialog-btn--cancel {
   border: 1px solid #e3e6ea;
@@ -658,8 +668,11 @@ const onSave = async () => {
     padding-left: 16px;
     padding-right: 16px;
   }
-  .dialog-body {
-    max-height: 70vh;
+  .dialog-card {
+    max-height: 100dvh;
+    height: 100dvh;
+    border-radius: 0;
+    max-width: none;
   }
   .dialog-title {
     font-size: 16px;
