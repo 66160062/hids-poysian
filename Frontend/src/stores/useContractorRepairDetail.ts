@@ -135,7 +135,7 @@ export function useRepairDetail(defectId: number) {
 
         const roomName = data.room?.roomName || '-';
         const subRoomName = data.subRoom?.roomName || '';
-        const floorLabel = data.floor?.label ? formatFloorLabel(data.floor.label, data.floor.labelEn, locale.value) : '-';
+        const floorLabel = formatFloorLabel(data.floor?.label, data.floor?.labelEn, locale.value);
         const categoryNames = Array.from(
           new Set(
             (data.subCategories ?? [])

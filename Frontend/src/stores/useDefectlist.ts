@@ -1,8 +1,8 @@
 import { ref, computed } from 'vue'
 import { api } from 'src/boot/axios'
-import { t, i18n } from 'src/boot/i18n'
+import { t } from 'src/boot/i18n'
 import { formatFloorLabel } from 'src/utils/floorLabel'
-import { localizedName } from 'src/composables/useLocalizedField'
+import { localizedName, currentLocale } from 'src/composables/useLocalizedField'
 import { formatLocation } from 'src/utils/location'
 
 const API_BASE_URL = import.meta.env.VITE_API_URL as string
@@ -96,7 +96,7 @@ export function useDefectList() {
         )
         const roomName = defect.room?.roomName || '-'
         const subRoomName = defect.subRoom?.roomName || ''
-        const floorLabel = defect.floor?.label ? formatFloorLabel(defect.floor.label, defect.floor.labelEn, i18n.global.locale) : '-'
+        const floorLabel = formatFloorLabel(defect.floor?.label, defect.floor?.labelEn, currentLocale())
 
         return {
           defectId: defect.defectId,

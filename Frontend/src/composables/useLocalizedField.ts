@@ -21,6 +21,12 @@ export function useLocalizedField() {
   return { pickLocalized };
 }
 
+// Current global locale as a plain string, usable outside setup().
+// legacy: false makes i18n.global.locale a ref at runtime even though it is typed as a string union.
+export function currentLocale(): string {
+  return (i18n.global.locale as unknown as Ref<string>).value;
+}
+
 // Same rule for a bare th/en pair, usable outside setup() (Pinia stores, plain helpers).
 export function localizedText(th: string | null | undefined, en: string | null | undefined): string {
   return pickForLocale((i18n.global.locale as unknown as Ref<string>).value, th, en);

@@ -2,9 +2,9 @@ import { ref, computed } from 'vue';
 import { defineStore } from 'pinia';
 import { useRouter } from 'vue-router';
 import { api } from 'src/boot/axios';
-import { t, i18n } from 'src/boot/i18n';
+import { t } from 'src/boot/i18n';
 import { formatFloorLabel } from 'src/utils/floorLabel';
-import { localizedName } from 'src/composables/useLocalizedField';
+import { localizedName, currentLocale } from 'src/composables/useLocalizedField';
 import { formatLocation } from 'src/utils/location';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL as string;
@@ -164,9 +164,7 @@ export const useContractorRepair = defineStore('contractorRepair', () => {
       for (const defect of defects) {
         const roomName = defect.room?.roomName || '-';
         const subRoomName = defect.subRoom?.roomName || '';
-        const floorLabel = defect.floor?.label
-          ? formatFloorLabel(defect.floor.label, defect.floor.labelEn, i18n.global.locale)
-          : '-';
+        const floorLabel = formatFloorLabel(defect.floor?.label, defect.floor?.labelEn, currentLocale());
         const key = `${defect.room?.roomId ?? 0}-${defect.subRoom?.subRoomId ?? 0}-${defect.floor?.floorId ?? 0}`;
 
         let room = roomMap.get(key);
