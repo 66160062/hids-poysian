@@ -726,11 +726,10 @@ import { useAuthStore } from 'src/stores/useAuth';
 import { useThaiAddress, type ThaiAddress } from '../composables/useThaiAddress';
 import { useLocalizedField } from 'src/composables/useLocalizedField';
 import {
-  comparePlans,
-  isBadRequestError,
-  isFloorTakenError,
   nextPlanFloor,
   planDisplayName,
+  sortPlanItems,
+  useHousePlanAdder,
 } from 'src/composables/usePlanFloors';
 import { planNameFor, type PlanLayout, type PlanSection } from 'src/utils/planNames';
 import { useInspectionStore } from 'src/stores/useInspection';
@@ -925,11 +924,20 @@ const housePlans = ref<HousePlanItem[]>([]);
 const planFileInput = ref<HTMLInputElement | null>(null);
 
 const inspectionStore = useInspectionStore();
-// แปลนที่กำลังจะเพิ่ม (ตั้งไว้ก่อนเปิดเลือกไฟล์)
-const pendingPlan = ref<{ floorId: number; section: PlanSection; sectionLabel: string | null } | null>(null);
-const newPlanError = ref<string | null>(null);
-const extensionError = ref<string | null>(null);
-const showExtensionDialog = ref(false);
+const {
+  pendingPlan,
+  newPlanError,
+  extensionError,
+  showExtensionDialog,
+  extensionFloorOptions,
+  defaultExtensionFloorId,
+  takenExtensions,
+  clearErrors,
+  addPlanForFloor,
+  openExtensionDialog,
+  addExtensionPlan,
+  setUploadError,
+} = useHousePlanAdder({ plans: housePlans, floors: () => inspectionStore.floorOptions, fileInput: planFileInput });
 
 // คอนโด/อพาร์ทเม้นท์ใช้แปลนห้องชุด และป้ายที่อยู่เป็นของห้องชุด
 const planLayout = computed<PlanLayout>(
@@ -939,19 +947,6 @@ const isUnit = computed(() => planLayout.value === 'UNIT');
 
 // ชั้นตายตัวตามลำดับ: รูปแรก = ชั้น 1, ถัดไป = ชั้น 2 ... (นับแปลนที่รออัพโหลดตอนสร้างงานใหม่ด้วย ไม่นับส่วนต่อเติม)
 const nextFloor = computed(() => nextPlanFloor(inspectionStore.floorOptions, housePlans.value));
-
-// ส่วนต่อเติมเลือกชั้นได้ทุกชั้น (ยกเว้นตัวเลือก "อื่นๆ") ค่าเริ่มต้นคือชั้นล่างสุดที่มีแปลนหลัก
-const extensionFloorOptions = computed(() => inspectionStore.floorOptions.filter((o) => !o.isOther));
-const defaultExtensionFloorId = computed(
-  () => housePlans.value.find((p) => p.section === 'MAIN' && p.floor)?.floor?.floorId ?? null,
-);
-const takenExtensions = computed(() =>
-  housePlans.value.flatMap((p) =>
-    p.section === 'EXTENSION' && p.floor && p.sectionLabel
-      ? [{ floorId: p.floor.floorId, sectionLabel: p.sectionLabel }]
-      : [],
-  ),
-);
 
 // แปลนที่รอในคิวยังไม่มีชื่อจาก backend จึงคำนวณตามประเภทบ้านปัจจุบัน (เปลี่ยนประเภทแล้วชื่อตามทันที)
 const planCardName = (plan: HousePlanItem) =>
@@ -963,38 +958,6 @@ const planCardName = (plan: HousePlanItem) =>
         locale: locale.value,
       })
     : planDisplayName(plan, planLayout.value);
-
-// เรียงการ์ดแบบเดียวกับ backend: ชั้น → แปลนหลักก่อนส่วนต่อเติม → ลำดับที่เพิ่ม แปลนเก่าที่ไม่มีชั้นอยู่ท้าย
-const sortHousePlans = () => {
-  const orderOf = (p: HousePlanItem) =>
-    p.floor
-      ? (inspectionStore.floorOptions.find((o) => o.value === p.floor?.floorId)?.order ?? p.floor.floorOrder ?? null)
-      : null;
-  housePlans.value.sort((a, b) =>
-    comparePlans({ floorOrder: orderOf(a), section: a.section }, { floorOrder: orderOf(b), section: b.section }),
-  );
-};
-
-// แตะช่อง "+" แล้วเปิดเลือกรูปทันที (ยังอยู่ในการแตะครั้งเดียวกัน เบราว์เซอร์จึงยอมเปิด)
-const addPlanForFloor = (floorId: number) => {
-  pendingPlan.value = { floorId, section: 'MAIN', sectionLabel: null };
-  newPlanError.value = null;
-  extensionError.value = null;
-  planFileInput.value?.click();
-};
-
-const openExtensionDialog = () => {
-  extensionError.value = null;
-  showExtensionDialog.value = true;
-};
-
-// ยืนยันใน dialog แล้วเปิดเลือกไฟล์ต่อทันที (emit แบบ sync จึงยังอยู่ใน user gesture เดิม)
-const addExtensionPlan = ({ floorId, sectionLabel }: { floorId: number; sectionLabel: string }) => {
-  pendingPlan.value = { floorId, section: 'EXTENSION', sectionLabel };
-  newPlanError.value = null;
-  extensionError.value = null;
-  planFileInput.value?.click();
-};
 
 const uploadHousePlan = async (
   jobId: number,
@@ -1013,17 +976,6 @@ const uploadHousePlan = async (
   return data;
 };
 
-// 409 = ชั้นนี้มีแปลนหลักแล้ว / มีส่วนต่อเติมชื่อนี้แล้ว (แยกตามชนิดที่ส่งไป), 400 = ไม่มีชื่อส่วนต่อเติม
-const planUploadErrorMessage = (error: unknown, section: PlanSection) => {
-  if (isFloorTakenError(error)) {
-    return section === 'EXTENSION'
-      ? t('components.planPosition.extensionNameTaken')
-      : t('components.planPosition.floorTaken');
-  }
-  if (section === 'EXTENSION' && isBadRequestError(error)) return t('components.planPosition.extensionNameRequired');
-  return t('adminWork.createJob.saveError');
-};
-
 const handlePlanFilesChange = async (e: Event) => {
   const target = e.target as HTMLInputElement;
   const file = target.files?.[0];
@@ -1031,8 +983,7 @@ const handlePlanFilesChange = async (e: Event) => {
   const pending = pendingPlan.value;
   const floorOption = inspectionStore.floorOptions.find((o) => o.value === pending?.floorId);
   if (!file || !pending || !floorOption) return;
-  newPlanError.value = null;
-  extensionError.value = null;
+  clearErrors();
   const floor = {
     floorId: floorOption.value,
     label: floorOption.label,
@@ -1041,16 +992,12 @@ const handlePlanFilesChange = async (e: Event) => {
   };
   const { section, sectionLabel } = pending;
   const name = planNameFor(floor, { section, sectionLabel, layout: planLayout.value, locale: 'th-TH' });
-  const setError = (message: string) => {
-    if (section === 'EXTENSION') extensionError.value = message;
-    else newPlanError.value = message;
-  };
 
   if (isEditMode.value && editId.value) {
     // แก้ผ่านตัวที่อยู่ใน housePlans (reactive proxy) ไม่ใช่ object ดิบ ไม่งั้นหน้าจอไม่อัปเดต (badge "กำลังอัปโหลด" ค้าง)
     housePlans.value.push({ url: URL.createObjectURL(file), name, floor, section, sectionLabel, isUploading: true });
     const item = housePlans.value[housePlans.value.length - 1]!;
-    sortHousePlans();
+    sortPlanItems(housePlans.value, inspectionStore.floorOptions);
     try {
       const created = await uploadHousePlan(editId.value, file, pending);
       item.planId = created.planId;
@@ -1064,13 +1011,13 @@ const handlePlanFilesChange = async (e: Event) => {
     } catch (error) {
       console.error('Failed to upload house plan', error);
       housePlans.value.splice(housePlans.value.indexOf(item), 1);
-      setError(planUploadErrorMessage(error, section));
+      setUploadError(error, section, t, t('adminWork.createJob.saveError'));
     } finally {
       item.isUploading = false;
     }
   } else {
     housePlans.value.push({ url: URL.createObjectURL(file), file, name, floor, section, sectionLabel });
-    sortHousePlans();
+    sortPlanItems(housePlans.value, inspectionStore.floorOptions);
     pendingPlan.value = null;
   }
 };

@@ -21,7 +21,10 @@ export function normalizeLabel(value: string): string {
 // ห้องชุดชั้นแรก = ชั้น 1 (ดูทั้งชื่อไทยและอังกฤษ)
 export function isFirstUnitLevel(floor: { label: string; labelEn?: string | null }): boolean {
   const labelEn = floor.labelEn?.trim() || null;
-  return normalizeLabel(floor.label) === 'ชั้น 1' || (labelEn !== null && normalizeLabel(labelEn) === 'floor 1');
+  return (
+    normalizeLabel(floor.label) === 'ชั้น 1' ||
+    (labelEn !== null && normalizeLabel(labelEn) === 'floor 1')
+  );
 }
 
 export function planNameFor(
@@ -90,5 +93,69 @@ export function isExtensionLabelTaken(
 ): boolean {
   if (floorId == null) return false;
   const target = normalizeLabel(sectionLabel);
-  return !!target && taken.some((x) => x.floorId === floorId && normalizeLabel(x.sectionLabel) === target);
+  return (
+    !!target &&
+    taken.some((x) => x.floorId === floorId && normalizeLabel(x.sectionLabel) === target)
+  );
+}
+
+// ─── helper ของกริดแปลน (ใช้ร่วมกันทั้ง AdminCreateJobPage และ InspectorDetailPage) ───
+
+type PlanItemLike = {
+  floor?: { floorId: number; floorOrder?: number | null } | null;
+  section?: PlanSection | null;
+  sectionLabel?: string | null;
+};
+
+// ส่วนต่อเติมที่มีอยู่แล้ว (รวมที่รอในคิว) สำหรับกันชื่อซ้ำใน HousePlanExtensionDialog
+export function takenExtensionsOf(
+  plans: PlanItemLike[],
+): { floorId: number; sectionLabel: string }[] {
+  return plans.flatMap((p) =>
+    p.section === 'EXTENSION' && p.floor && p.sectionLabel
+      ? [{ floorId: p.floor.floorId, sectionLabel: p.sectionLabel }]
+      : [],
+  );
+}
+
+// ชั้นเริ่มต้นของ dialog ส่วนต่อเติม = ชั้นล่างสุดที่มีแปลนหลัก (ต้องส่ง floorOptions มาเพื่อรู้ลำดับชั้น)
+export function defaultExtensionFloorOf(
+  plans: PlanItemLike[],
+  floors: FloorOption[],
+): number | null {
+  const sorted = sortPlanItems([...plans], floors);
+  return sorted.find((p) => isMainPlan(p) && p.floor)?.floor?.floorId ?? null;
+}
+
+// ส่วนต่อเติมเลือกได้ทุกชั้น ยกเว้นตัวเลือก "อื่นๆ"
+export function extensionFloorsOf<T extends FloorOption>(floors: T[]): T[] {
+  return floors.filter((f) => !f.isOther);
+}
+
+// เรียงแปลนในที่ (in place) แบบเดียวกับ backend โดยเอาลำดับชั้นจาก floorOptions ก่อน แล้วค่อย floor.floorOrder
+export function sortPlanItems<T extends PlanItemLike>(plans: T[], floors: FloorOption[]): T[] {
+  const orderOf = (p: T) =>
+    p.floor
+      ? (floors.find((o) => o.value === p.floor?.floorId)?.order ?? p.floor.floorOrder ?? null)
+      : null;
+  return plans.sort((a, b) =>
+    comparePlans(
+      { floorOrder: orderOf(a), section: a.section ?? null },
+      { floorOrder: orderOf(b), section: b.section ?? null },
+    ),
+  );
+}
+
+// แปลง error ตอนอัปโหลดแปลนเป็น i18n key: 409 = ชั้นมีแปลนหลักแล้ว / มีส่วนต่อเติมชื่อนี้แล้ว (แยกตาม section ที่ส่ง)
+// 400 ของส่วนต่อเติม = ไม่มีชื่อ, อย่างอื่นคืน null ให้หน้าเลือกข้อความทั่วไปของตัวเอง
+export function planUploadErrorKey(err: unknown, section: PlanSection): string | null {
+  const status = (err as { response?: { status?: number } } | null)?.response?.status;
+  if (status === 409) {
+    return section === 'EXTENSION'
+      ? 'components.planPosition.extensionNameTaken'
+      : 'components.planPosition.floorTaken';
+  }
+  if (status === 400 && section === 'EXTENSION')
+    return 'components.planPosition.extensionNameRequired';
+  return null;
 }
