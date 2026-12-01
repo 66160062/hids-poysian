@@ -1415,11 +1415,7 @@ const openGoogleMaps = () => {
     projectName,
     addr?.houseNumber ? `เลขที่ ${addr.houseNumber}` : '',
     addr?.floor && addr.floor !== '-' ? `ชั้น ${addr.floor}` : '',
-    addr?.soi && addr.soi !== '-' ? `ซอย ${addr.soi}` : '',
-    addr?.subDistrict ? `ต.${addr.subDistrict}` : '',
-    addr?.district ? `อ.${addr.district}` : '',
-    addr?.province ? `จ.${addr.province}` : '',
-    addr?.postalCode || '',
+    addr ? formatThaiAddress(addr, { locale: locale.value, includeSoi: false }) : '',
   ];
 
   const searchQuery = addressParts.filter(Boolean).join(' ');
