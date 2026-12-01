@@ -478,6 +478,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
 import { formatThaiAddress } from 'src/utils/thaiAddress';
+import { coordinatorOf } from 'src/utils/coordinator';
 import { api } from 'src/boot/axios';
 import { useUserStore } from '../stores/useUser';
 import { useTeamStore } from '../stores/useTeam';
@@ -836,8 +837,8 @@ const job = computed(() => {
     customerEmail: data.customer?.email || '-',
     customerEmail2: data.customer?.email2 || '',
     customerEmail3: data.customer?.email3 || '',
-    coordName: data.contractor?.fullName || data.contractor?.companyName || '-',
-    coordPhone: data.contractor?.phoneNumber || '-',
+    coordName: coordinatorOf(data.contractor).name,
+    coordPhone: coordinatorOf(data.contractor).phone,
     coordEmail: data.contractor?.email || '-',
     coordLine: data.contractor?.companyName || '-',
     housePlanImage: housePlans.value[0] ? getImageUrl(housePlans.value[0].imageUrl) : null,

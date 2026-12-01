@@ -163,13 +163,13 @@
                 <div class="col-6">
                   <div class="text-caption text-grey-7">{{ t('reports.defect.coordinator') }}</div>
                   <div class="text-caption text-bold">
-                    {{ round.job.createdBy?.fullName || '-' }}
+                    {{ coordinator.name }}
                   </div>
                 </div>
                 <div class="col-6">
                   <div class="text-caption text-grey-7">{{ t('reports.defect.coordinatorPhone') }}</div>
                   <div class="text-caption text-bold">
-                    {{ round.job.createdBy?.phoneNumber || '-' }}
+                    {{ coordinator.phone }}
                   </div>
                 </div>
               </div>
@@ -842,11 +842,14 @@ const apiUrl = import.meta.env.VITE_API_URL;
 
 import { useBranchStore } from 'src/stores/useBranch';
 import { formatLocation } from 'src/utils/location';
+import { coordinatorOf } from 'src/utils/coordinator';
 const branchStore = useBranchStore();
 // ใช้ข้อมูลสาขาที่มากับ round ก่อน — หน้า print ของ Puppeteer ไม่ได้โหลด branch store ทำให้ footer ว่าง
 const branch = computed(
   () => props.round.job.branch ?? branchStore.branches.find((b) => b.branchId === props.round.job.branch?.branchId),
 );
+
+const coordinator = computed(() => coordinatorOf(props.round.job.contractor));
 
 // เรียงตามลำดับที่ตั้งของไทย: ตำบล/แขวง → เขต/อำเภอ → จังหวัด
 const addressLocation = computed(() =>

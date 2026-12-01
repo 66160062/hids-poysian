@@ -545,7 +545,7 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
       }),
       this.roundRepo.findOne({
         where: { roundId },
-        relations: ['job', 'job.branch'],
+        relations: ['job', 'job.branch', 'job.contractor'],
       }),
     ]);
 
@@ -580,8 +580,22 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
         : null,
     );
 
+    // ผู้ประสานงานในรายงานคือผู้รับเหมาของงาน — แก้แล้วต้องสร้าง PDF ใหม่
+    const contractor = round?.job?.contractor;
+    const contractorPart = JSON.stringify(
+      round?.job
+        ? [
+            contractor?.fullName ?? null,
+            contractor?.companyName ?? null,
+            contractor?.phoneNumber ?? null,
+          ]
+        : null,
+    );
+
     const base = createHash('sha256')
-      .update(`${defectPart}##${summaryPart}##${branchPart}`)
+      .update(
+        `${defectPart}##${summaryPart}##${branchPart}##${contractorPart}`,
+      )
       .digest('hex');
 
     // คำแปลถูกเขียนโดยไม่เลื่อน updatedAt จึงต้องนับเข้า hash ของ PDF อังกฤษเอง
