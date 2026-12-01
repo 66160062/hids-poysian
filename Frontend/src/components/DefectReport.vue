@@ -1115,6 +1115,9 @@ const reportState = ref<ReportState>('checking');
 const isGenerating = computed(() => reportState.value === 'generating');
 const canClientExport = computed(() => reportState.value === 'unavailable');
 let freshnessTimer: ReturnType<typeof setInterval> | null = null;
+// backend ตอบ stale แต่ไม่มี URL ค้างนานเกินนี้ (เช่น Puppeteer พัง) → เลิกรอ เปิดทาง export ฝั่ง client
+const GENERATING_TIMEOUT_MS = 90_000;
+let generatingSince: number | null = null;
 let resizeObserver: ResizeObserver | null = null;
 
 function onWindowResize() {
@@ -1136,7 +1139,17 @@ async function checkReportFreshness() {
       },
     );
     reportUrl.value = data.url ?? null;
-    reportState.value = reportUrl.value ? 'ready' : data.isStale ? 'generating' : 'unavailable';
+    if (reportUrl.value) {
+      reportState.value = 'ready';
+      generatingSince = null;
+    } else if (data.isStale) {
+      generatingSince ??= Date.now();
+      reportState.value =
+        Date.now() - generatingSince >= GENERATING_TIMEOUT_MS ? 'unavailable' : 'generating';
+    } else {
+      reportState.value = 'unavailable';
+      generatingSince = null;
+    }
     isReportStale.value = data.isStale;
     if (!data.isStale && freshnessTimer) {
       clearInterval(freshnessTimer);
@@ -1162,6 +1175,7 @@ watch(locale, () => {
   // URL เป็นของภาษาเดิม — ล้างทิ้งจนกว่า poll ของภาษาใหม่จะตอบ ไม่งั้นปุ่มจะเปิดไฟล์ผิดภาษา
   reportUrl.value = null;
   reportState.value = 'checking';
+  generatingSince = null;
   startFreshnessPolling();
 });
 

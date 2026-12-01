@@ -141,7 +141,26 @@ export class AuthService {
   async getOrCreateCustomerShareCode(jobId: number): Promise<string> {
     const job = await this.findJobForShare(jobId);
     if (job.customerShareCode) return job.customerShareCode;
-    return this.assignShareCode(job);
+    // เขียนแบบมีเงื่อนไข (เฉพาะตอนยังเป็น NULL) กันสองคนเรียกพร้อมกันแล้วคนหลังทับรหัสของคนแรก
+    // จากนั้นอ่านรหัสที่เก็บจริงกลับมา — ถ้าอีกคนชนะ จะได้รหัสของเขาไม่ใช่ของเรา
+    for (let attempt = 0; attempt < SHARE_CODE_MAX_ATTEMPTS; attempt++) {
+      try {
+        await this.jobsRepo
+          .createQueryBuilder()
+          .update(InspectionJob)
+          .set({ customerShareCode: this.generateShareCode() })
+          .where('job_id = :jobId', { jobId })
+          .andWhere('customer_share_code IS NULL')
+          .execute();
+      } catch (error) {
+        const code = (error as { code?: string } | null)?.code;
+        if (code !== '23505') throw error;
+        continue;
+      }
+      const stored = await this.findJobForShare(jobId);
+      if (stored.customerShareCode) return stored.customerShareCode;
+    }
+    throw new BadRequestException('สร้างรหัสลิงก์ไม่สำเร็จ กรุณาลองอีกครั้ง');
   }
 
   async rotateCustomerShareCode(jobId: number): Promise<string> {

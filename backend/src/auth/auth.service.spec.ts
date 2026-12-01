@@ -28,6 +28,14 @@ describe('AuthService', () => {
     findOneBy: jest.Mock;
     findOne: jest.Mock;
     save: jest.Mock;
+    createQueryBuilder: jest.Mock;
+  };
+  let qb: {
+    update: jest.Mock;
+    set: jest.Mock;
+    where: jest.Mock;
+    andWhere: jest.Mock;
+    execute: jest.Mock;
   };
   let assignmentsRepo: { findOne: jest.Mock };
   let teamMembersRepo: { findOne: jest.Mock };
@@ -43,7 +51,16 @@ describe('AuthService', () => {
       findOneBy: jest.fn(),
       findOne: jest.fn(),
       save: jest.fn(),
+      createQueryBuilder: jest.fn(),
     };
+    qb = {
+      update: jest.fn().mockReturnThis(),
+      set: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      execute: jest.fn().mockResolvedValue({ affected: 1 }),
+    };
+    jobsRepo.createQueryBuilder.mockReturnValue(qb);
     assignmentsRepo = { findOne: jest.fn() };
     teamMembersRepo = { findOne: jest.fn() };
     authUsersRepo = { findOne: jest.fn() };
@@ -540,14 +557,35 @@ describe('AuthService', () => {
         customerShareCode: null,
       };
       jobsRepo.findOne.mockImplementation(() => Promise.resolve(job));
-      jobsRepo.save.mockImplementation((j: typeof job) => Promise.resolve(j));
+      qb.set.mockImplementation((v: { customerShareCode: string }) => {
+        job.customerShareCode = v.customerShareCode;
+        return qb;
+      });
 
       const first = await service.getOrCreateCustomerShareCode(5);
       const second = await service.getOrCreateCustomerShareCode(5);
 
       expect(first).toMatch(CODE_RE);
       expect(second).toBe(first);
-      expect(jobsRepo.save).toHaveBeenCalledTimes(1);
+      expect(qb.execute).toHaveBeenCalledTimes(1);
+      expect(qb.andWhere).toHaveBeenCalledWith('customer_share_code IS NULL');
+    });
+
+    it('returns the stored code when a concurrent caller won the conditional update', async () => {
+      const job = { jobId: 5, customerShareCode: null };
+      jobsRepo.findOne
+        .mockResolvedValueOnce({ ...job })
+        .mockResolvedValueOnce({ ...job, customerShareCode: 'WinnerCode1' });
+      qb.execute.mockResolvedValue({ affected: 0 });
+
+      const code = await service.getOrCreateCustomerShareCode(5);
+
+      expect(code).toBe('WinnerCode1');
+      expect(qb.set).toHaveBeenCalledTimes(1);
+      const candidate = (
+        qb.set.mock.calls[0] as [{ customerShareCode: string }]
+      )[0].customerShareCode;
+      expect(code).not.toBe(candidate);
     });
 
     it('rotates to a different code', async () => {
@@ -572,12 +610,12 @@ describe('AuthService', () => {
     it('retries on unique collision and gives up after 5 attempts', async () => {
       const job = { jobId: 5, customerShareCode: null };
       jobsRepo.findOne.mockResolvedValue(job);
-      jobsRepo.save.mockRejectedValue({ code: '23505' });
+      qb.execute.mockRejectedValue({ code: '23505' });
 
       await expect(
         service.getOrCreateCustomerShareCode(5),
       ).rejects.toBeDefined();
-      expect(jobsRepo.save).toHaveBeenCalledTimes(5);
+      expect(qb.execute).toHaveBeenCalledTimes(5);
     });
 
     it('rejects malformed codes without querying', async () => {

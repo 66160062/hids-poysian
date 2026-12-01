@@ -87,7 +87,7 @@ export default {
     sendViaLine: 'Send via LINE',
     rotateLink: 'Create New Link',
     rotateLinkTitle: 'Create a new link',
-    rotateLinkMessage: 'The link you sent the customer earlier will stop working immediately. Create a new link?',
+    rotateLinkMessage: 'The old short link will stop working immediately, but anyone who already opened it may still be able to view the report. Create a new link?',
     copiedInline: 'Copied',
     copyFailedInline: 'Could not copy. Please select the text and copy it manually',
     shareCodeFailed: 'Could not create the customer link. Please try again',

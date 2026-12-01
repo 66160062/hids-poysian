@@ -669,6 +669,8 @@ const onSave = async () => {
     padding-right: 16px;
   }
   .dialog-card {
+    max-height: 100vh;
+    height: 100vh;
     max-height: 100dvh;
     height: 100dvh;
     border-radius: 0;
