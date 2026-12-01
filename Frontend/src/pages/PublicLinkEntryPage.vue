@@ -45,7 +45,58 @@ function extractProjectId(): number | null {
   return match?.[1] ? Number(match[1]) : null;
 }
 
+async function verifyAndEnter(token: string, projectId: number) {
+  const { data } = await axios.get<{
+    valid: boolean;
+    payload: { project_id: number; role: string; exp?: number };
+  }>(`${apiBaseUrl}/auth/verify-link`, {
+    params: { token },
+  });
+
+  const payload = data.payload;
+  if (payload.project_id !== projectId || payload.role !== props.expectedRole) {
+    throw new Error('invalid role or project');
+  }
+
+  const accessPayload: LinkAccessPayload = {
+    project_id: payload.project_id,
+    role: props.expectedRole,
+  };
+  if (payload.exp !== undefined) {
+    accessPayload.exp = payload.exp;
+  }
+
+  setAccess(accessPayload, token);
+
+  // ไม่ใส่ jobId ลง query อีกต่อไป — หน้าปลายทางอ่าน jobId จาก token ที่ verify แล้วใน
+  // useLinkAccess เท่านั้น ป้องกันไม่ให้แก้ URL แล้วสลับไปดูข้อมูลงานอื่นได้
+  await router.replace({ path: props.redirectPath });
+}
+
+function showError(err: unknown) {
+  isVerifying.value = false;
+  const message =
+    err && typeof err === 'object' && 'response' in err
+      ? (err as { response?: { data?: { message?: string } } }).response?.data?.message
+      : undefined;
+  errorMessage.value = message || t('common.linkEntry.expiredOrInvalid');
+}
+
 onMounted(async () => {
+  // ลิงก์สั้น /s/:code — แลก code เป็น { project_id, token } แล้วเข้า flow verify เดิม
+  const code = route.params.code;
+  if (typeof code === 'string' && code) {
+    try {
+      const { data } = await axios.get<{ project_id: number; token: string }>(
+        `${apiBaseUrl}/auth/share/${encodeURIComponent(code)}`,
+      );
+      await verifyAndEnter(data.token, data.project_id);
+    } catch (err) {
+      showError(err);
+    }
+    return;
+  }
+
   const token = route.query.token;
   const projectId = extractProjectId();
 
@@ -56,42 +107,9 @@ onMounted(async () => {
   }
 
   try {
-    const { data } = await axios.get<{
-      valid: boolean;
-      payload: { project_id: number; role: string; exp?: number };
-    }>(`${apiBaseUrl}/auth/verify-link`, {
-      params: { token },
-    });
-
-    const payload = data.payload;
-    if (
-      payload.project_id !== projectId ||
-      payload.role !== props.expectedRole
-    ) {
-      throw new Error('invalid role or project');
-    }
-
-    const accessPayload: LinkAccessPayload = {
-      project_id: payload.project_id,
-      role: props.expectedRole,
-    };
-    if (payload.exp !== undefined) {
-      accessPayload.exp = payload.exp;
-    }
-
-    setAccess(accessPayload, token);
-
-    // ไม่ใส่ jobId ลง query อีกต่อไป — หน้าปลายทางอ่าน jobId จาก token ที่ verify แล้วใน
-    // useLinkAccess เท่านั้น ป้องกันไม่ให้แก้ URL แล้วสลับไปดูข้อมูลงานอื่นได้
-    await router.replace({ path: props.redirectPath });
+    await verifyAndEnter(token, projectId);
   } catch (err) {
-    isVerifying.value = false;
-    const message =
-      err && typeof err === 'object' && 'response' in err
-        ? (err as { response?: { data?: { message?: string } } }).response?.data?.message
-        : undefined;
-    errorMessage.value =
-      message || t('common.linkEntry.expiredOrInvalid');
+    showError(err);
   }
 });
 </script>

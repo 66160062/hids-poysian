@@ -7,12 +7,14 @@ import {
   ParseIntPipe,
   UseGuards,
   Req,
+  Param,
 } from '@nestjs/common';
 import { Request } from 'express';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { LinkTokenGuard } from './link-token.guard';
 import { AuthGuard } from './auth.guard';
+import { StaffGuard } from './staff.guard';
 
 @Controller('auth')
 export class AuthController {
@@ -30,6 +32,24 @@ export class AuthController {
     @Query('role') role: string,
   ) {
     return this.authService.generateLinkToken(projectId, role);
+  }
+
+  @Post('share-code/:jobId')
+  @UseGuards(AuthGuard, StaffGuard)
+  async createShareCode(
+    @Param('jobId', ParseIntPipe) jobId: number,
+    @Body() body: { rotate?: boolean },
+  ) {
+    const code = body?.rotate
+      ? await this.authService.rotateCustomerShareCode(jobId)
+      : await this.authService.getOrCreateCustomerShareCode(jobId);
+    return { code };
+  }
+
+  // public โดยเจตนา: ลิงก์สั้นเทียบเท่าลิงก์ลูกค้าแบบยาวเดิม
+  @Get('share/:code')
+  resolveShare(@Param('code') code: string) {
+    return this.authService.resolveCustomerShareCode(code);
   }
 
   @Get('verify-link')

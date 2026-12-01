@@ -66,6 +66,15 @@ export class InspectionJob {
   @Column({ type: 'text', nullable: true })
   contractorShareToken!: string | null;
 
+  @Column({
+    name: 'customer_share_code',
+    type: 'varchar',
+    length: 16,
+    nullable: true,
+    unique: true,
+  })
+  customerShareCode!: string | null;
+
   @Column({ name: 'branch_id', type: 'int', nullable: true })
   branchId!: number | null;
 

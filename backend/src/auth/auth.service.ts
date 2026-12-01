@@ -15,10 +15,18 @@ import { Assignment } from 'src/assignments/entities/assignment.entity';
 import { InspectionTeamMember } from 'src/inspection-team-members/entities/inspection-team-member.entity';
 import { User } from 'src/users/entities/user.entity';
 import * as bcrypt from 'bcrypt';
+import { randomBytes } from 'crypto';
 
 const CUSTOMER_LINK_EXPIRES_IN_SECONDS = 365 * 24 * 60 * 60;
 export const CONTRACTOR_REQUIRED_FOR_LINK_MESSAGE =
   'ต้องระบุข้อมูลผู้รับเหมาของงานนี้ก่อน จึงจะสร้างหรือส่งลิงก์ผู้รับเหมาได้';
+
+const SHARE_CODE_ALPHABET =
+  'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+const SHARE_CODE_LENGTH = 10;
+const SHARE_CODE_PATTERN = /^[A-Za-z0-9]{10}$/;
+const SHARE_CODE_MAX_ATTEMPTS = 5;
+const SHARE_CODE_NOT_FOUND_MESSAGE = 'ลิงก์ไม่ถูกต้องหรือถูกยกเลิกแล้ว';
 
 const CONTRACTOR_LINK_EXPIRES_IN_SECONDS = 365 * 24 * 60 * 60;
 
@@ -91,6 +99,71 @@ export class AuthService {
     }
 
     return this.generateCustomerLinkToken(projectId);
+  }
+
+  // base62 ยาว 10 ตัวจาก crypto.randomBytes — ทิ้ง byte >= 248 (62*4) เพื่อไม่ให้เกิด modulo bias
+  private generateShareCode(): string {
+    const limit = 256 - (256 % SHARE_CODE_ALPHABET.length);
+    let code = '';
+    while (code.length < SHARE_CODE_LENGTH) {
+      for (const byte of randomBytes(SHARE_CODE_LENGTH * 2)) {
+        if (byte >= limit) continue;
+        code += SHARE_CODE_ALPHABET[byte % SHARE_CODE_ALPHABET.length];
+        if (code.length === SHARE_CODE_LENGTH) break;
+      }
+    }
+    return code;
+  }
+
+  private async assignShareCode(job: InspectionJob): Promise<string> {
+    for (let attempt = 0; attempt < SHARE_CODE_MAX_ATTEMPTS; attempt++) {
+      job.customerShareCode = this.generateShareCode();
+      try {
+        await this.jobsRepo.save(job);
+        return job.customerShareCode;
+      } catch (error) {
+        const code = (error as { code?: string } | null)?.code;
+        if (code !== '23505') throw error;
+      }
+    }
+    job.customerShareCode = null;
+    throw new BadRequestException('สร้างรหัสลิงก์ไม่สำเร็จ กรุณาลองอีกครั้ง');
+  }
+
+  private async findJobForShare(jobId: number): Promise<InspectionJob> {
+    const job = await this.jobsRepo.findOne({ where: { jobId } });
+    if (!job) {
+      throw new NotFoundException(`ไม่พบโครงการ ID ${jobId}`);
+    }
+    return job;
+  }
+
+  async getOrCreateCustomerShareCode(jobId: number): Promise<string> {
+    const job = await this.findJobForShare(jobId);
+    if (job.customerShareCode) return job.customerShareCode;
+    return this.assignShareCode(job);
+  }
+
+  async rotateCustomerShareCode(jobId: number): Promise<string> {
+    const job = await this.findJobForShare(jobId);
+    return this.assignShareCode(job);
+  }
+
+  // public โดยเจตนา (เทียบเท่าลิงก์ยาวเดิม) — ตรวจรูปแบบก่อน query และตอบข้อความเดียวกันทุกกรณีที่ไม่พบ
+  async resolveCustomerShareCode(
+    code: string,
+  ): Promise<{ project_id: number; token: string }> {
+    if (typeof code !== 'string' || !SHARE_CODE_PATTERN.test(code)) {
+      throw new NotFoundException(SHARE_CODE_NOT_FOUND_MESSAGE);
+    }
+    const job = await this.jobsRepo.findOne({
+      where: { customerShareCode: code },
+    });
+    if (!job) {
+      throw new NotFoundException(SHARE_CODE_NOT_FOUND_MESSAGE);
+    }
+    const { token } = await this.generateCustomerLinkToken(job.jobId);
+    return { project_id: job.jobId, token };
   }
 
   private async generateCustomerLinkToken(projectId: number) {

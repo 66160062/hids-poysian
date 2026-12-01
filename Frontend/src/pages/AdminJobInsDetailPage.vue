@@ -245,12 +245,91 @@
                 :label="t('adminJobs.inspection.copyLink')"
                 no-caps
                 class="share-copy-btn"
-                :loading="isCopyingCustomer"
-                @click="copyShareLink('customer')"
+                :disable="!customerShareUrl"
+                @click="copyCustomerText('link', customerShareUrl)"
               />
             </div>
-            <div v-if="customerLinkExpiresAt" class="text-caption text-grey-5 q-mt-xs">
-              {{ t('adminJobs.inspection.customerLinkExpiryNote') }}
+            <div class="row items-center q-mt-xs">
+              <div v-if="shareCodeError" class="text-caption text-negative">
+                {{ shareCodeError }}
+              </div>
+              <div v-else class="text-caption text-grey-5">
+                {{ t('adminJobs.inspection.customerShortLinkNote') }}
+              </div>
+              <span
+                v-if="copyFeedback?.key === 'link'"
+                class="text-caption q-ml-sm"
+                :class="copyFeedback.ok ? 'text-positive' : 'text-negative'"
+                role="status"
+              >
+                {{
+                  copyFeedback.ok
+                    ? t('adminJobs.inspection.copiedInline')
+                    : t('adminJobs.inspection.copyFailedInline')
+                }}
+              </span>
+            </div>
+
+            <div class="text-caption text-grey-7 q-mt-md q-mb-xs">
+              {{ t('adminJobs.inspection.shareMessageLabel') }}
+            </div>
+            <q-input
+              :model-value="customerShareMessage"
+              type="textarea"
+              readonly
+              outlined
+              autogrow
+              bg-color="white"
+              class="share-link-input share-message-preview"
+            />
+            <div class="row items-center q-mt-sm q-gutter-sm">
+              <q-btn
+                unelevated
+                color="primary"
+                icon="content_copy"
+                :label="t('adminJobs.inspection.copyMessage')"
+                no-caps
+                class="share-copy-btn"
+                :disable="!customerShareUrl"
+                @click="copyCustomerText('message', customerShareMessage)"
+              />
+              <q-btn
+                unelevated
+                color="positive"
+                icon="send"
+                :label="t('adminJobs.inspection.sendViaLine')"
+                no-caps
+                class="share-copy-btn"
+                type="a"
+                :href="lineShareHref"
+                target="_blank"
+                rel="noopener noreferrer"
+                :disable="!customerShareUrl"
+              />
+              <q-btn
+                flat
+                dense
+                color="negative"
+                icon="autorenew"
+                :label="t('adminJobs.inspection.rotateLink')"
+                no-caps
+                class="revoke-link-btn"
+                :loading="isRotatingCustomer"
+                :disable="!customerShareUrl"
+                @click="confirmRotateCustomerLink"
+              />
+              <span
+                v-if="copyFeedback?.key === 'message'"
+                class="text-caption"
+                :class="copyFeedback.ok ? 'text-positive' : 'text-negative'"
+                role="status"
+              >
+                {{
+                  copyFeedback.ok
+                    ? t('adminJobs.inspection.copiedInline')
+                    : t('adminJobs.inspection.copyFailedInline')
+                }}
+              </span>
             </div>
           </div>
 
@@ -751,6 +830,7 @@ import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
 import { formatThaiAddress } from 'src/utils/thaiAddress';
 import { coordinatorOf } from 'src/utils/coordinator';
+import { buildCustomerShareMessage } from 'src/utils/shareMessage';
 import { api } from 'src/boot/axios';
 import { useUserStore } from '../stores/useUser';
 import { useTeamStore } from '../stores/useTeam';
@@ -946,8 +1026,12 @@ const isGeneratingPdf = ref(false);
 const pdfRound = ref<InspectionRound | null>(null);
 
 const customerShareUrl = ref('');
+const shareCodeError = ref('');
+const isRotatingCustomer = ref(false);
+// ผลการคัดลอกแสดงข้างปุ่มแทน toast (toast ปิดทั้งแอป)
+const copyFeedback = ref<{ key: 'link' | 'message'; ok: boolean } | null>(null);
+let copyFeedbackTimer: ReturnType<typeof setTimeout> | undefined;
 const contractorShareUrl = ref('');
-const customerLinkExpiresAt = ref<number | null>(null);
 const contractorShareEnabled = ref(false);
 // ลิงก์ผู้รับเหมาออกได้เมื่อมีผู้รับเหมาของงานแล้วเท่านั้น (backend บังคับด้วย)
 const hasContractor = ref(false);
@@ -958,7 +1042,6 @@ watch(
   },
   { immediate: true },
 );
-const isCopyingCustomer = ref(false);
 const isCopyingContractor = ref(false);
 const isRevokingContractor = ref(false);
 
@@ -985,19 +1068,111 @@ async function fetchContractorShareStatus() {
     data.contractor_share_enabled && data.token ? buildShareUrl('contractor', data.token) : '';
 }
 
+function cleanShareField(value: string | null | undefined) {
+  const v = value?.trim();
+  return v && v !== '-' ? v : '';
+}
+
+const customerShareMessage = computed(() =>
+  buildCustomerShareMessage({
+    customerName: cleanShareField(jobData.value?.customer?.fullName),
+    projectName: cleanShareField(jobData.value?.projectName),
+    roundNumber: inspectionRounds.value.at(-1)?.roundNumber ?? null,
+    url: customerShareUrl.value,
+  }),
+);
+
+const lineShareHref = computed(
+  () => `https://line.me/R/share?text=${encodeURIComponent(customerShareMessage.value)}`,
+);
+
+async function requestCustomerShareCode(rotate: boolean) {
+  const { data } = await api.post<{ code: string }>(`/auth/share-code/${jobId.value}`, { rotate });
+  customerShareUrl.value = `${window.location.origin.replace(/\/$/, '')}/#/s/${data.code}`;
+  shareCodeError.value = '';
+}
+
 async function loadShareLinks() {
   try {
-    const customerLink = await fetchShareLink('customer');
-    customerShareUrl.value = buildShareUrl('customer', customerLink.token);
-    customerLinkExpiresAt.value = customerLink.expires_at;
+    await requestCustomerShareCode(false);
+  } catch (error) {
+    console.error('Failed to load customer share code:', error);
+    shareCodeError.value = t('adminJobs.inspection.shareCodeFailed');
+  }
+  try {
     await fetchContractorShareStatus();
   } catch (error) {
     console.error('Failed to load share links:', error);
   }
 }
 
+function legacyCopy(text: string): boolean {
+  const el = document.createElement('textarea');
+  el.value = text;
+  el.setAttribute('readonly', '');
+  el.style.position = 'fixed';
+  el.style.top = '0';
+  el.style.opacity = '0';
+  document.body.appendChild(el);
+  el.select();
+  el.setSelectionRange(0, text.length);
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch {
+    ok = false;
+  }
+  document.body.removeChild(el);
+  return ok;
+}
+
+function showCopyFeedback(key: 'link' | 'message', ok: boolean) {
+  copyFeedback.value = { key, ok };
+  clearTimeout(copyFeedbackTimer);
+  copyFeedbackTimer = setTimeout(() => {
+    copyFeedback.value = null;
+  }, 2000);
+}
+
+// เรียก clipboard ทันทีใน click handler (ห้ามมี await ก่อนหน้า ไม่งั้น iOS ตัด user gesture)
+function copyCustomerText(key: 'link' | 'message', text: string) {
+  if (!text) return;
+  if (navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(text).then(
+      () => showCopyFeedback(key, true),
+      () => showCopyFeedback(key, legacyCopy(text)),
+    );
+    return;
+  }
+  showCopyFeedback(key, legacyCopy(text));
+}
+
+function confirmRotateCustomerLink() {
+  $q.dialog({
+    title: t('adminJobs.inspection.rotateLinkTitle'),
+    message: t('adminJobs.inspection.rotateLinkMessage'),
+    ok: { label: t('adminJobs.inspection.rotateLink'), color: 'negative' },
+    cancel: { label: t('adminJobs.inspection.cancel'), flat: true, color: 'grey-7' },
+    persistent: true,
+  }).onOk(() => {
+    void rotateCustomerLink();
+  });
+}
+
+async function rotateCustomerLink() {
+  isRotatingCustomer.value = true;
+  try {
+    await requestCustomerShareCode(true);
+  } catch (error) {
+    console.error('Failed to rotate customer share code:', error);
+    shareCodeError.value = t('adminJobs.inspection.shareCodeFailed');
+  } finally {
+    isRotatingCustomer.value = false;
+  }
+}
+
 async function copyShareLink(role: ShareLinkRole) {
-  if (role === 'contractor' && !hasContractor.value) {
+  if (!hasContractor.value) {
     $q.notify({
       message: t('adminJobs.inspection.contractorRequiredForLink'),
       color: 'warning',
@@ -1007,28 +1182,19 @@ async function copyShareLink(role: ShareLinkRole) {
     return;
   }
 
-  const loadingRef = role === 'customer' ? isCopyingCustomer : isCopyingContractor;
-  loadingRef.value = true;
+  isCopyingContractor.value = true;
 
   try {
     const link = await fetchShareLink(role);
     const url = buildShareUrl(role, link.token);
 
-    if (role === 'customer') {
-      customerShareUrl.value = url;
-      customerLinkExpiresAt.value = link.expires_at;
-    } else {
-      contractorShareUrl.value = url;
-      contractorShareEnabled.value = link.contractor_share_enabled ?? true;
-    }
+    contractorShareUrl.value = url;
+    contractorShareEnabled.value = link.contractor_share_enabled ?? true;
 
     await navigator.clipboard.writeText(url);
 
     $q.notify({
-      message:
-        role === 'customer'
-          ? t('adminJobs.inspection.copyLinkCustomerSuccess')
-          : t('adminJobs.inspection.copyLinkContractorSuccess'),
+      message: t('adminJobs.inspection.copyLinkContractorSuccess'),
       color: 'positive',
       icon: 'content_copy',
       position: 'top',
@@ -1042,7 +1208,7 @@ async function copyShareLink(role: ShareLinkRole) {
       position: 'top',
     });
   } finally {
-    loadingRef.value = false;
+    isCopyingContractor.value = false;
   }
 }
 
@@ -1983,6 +2149,12 @@ const submitCreateRound = async () => {
 
 .share-link-row {
   gap: 10px;
+}
+
+.share-message-preview :deep(textarea) {
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
 }
 
 .share-copy-btn {
