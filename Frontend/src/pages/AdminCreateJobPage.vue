@@ -354,7 +354,7 @@
               dense
               filled
               clearable
-              :placeholder="t('adminWork.createJob.subDistrictPlaceholder')"
+              :placeholder="unitLabels.subDistrict"
               class="custom-input"
               @update:model-value="(val) => handleAddressInput(val, 'subDistrict')"
             >
@@ -382,7 +382,7 @@
               dense
               filled
               clearable
-              :placeholder="t('adminWork.createJob.districtPlaceholder')"
+              :placeholder="unitLabels.district"
               class="custom-input"
               @update:model-value="(val) => handleAddressInput(val, 'district')"
             >
@@ -700,6 +700,7 @@ import { ref, reactive, computed, onMounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
+import { addressUnitLabels, formatThaiAddress } from 'src/utils/thaiAddress';
 import { useWorkListStore, type Work } from '../stores/useWorkList';
 import { api } from 'src/boot/axios';
 import { useCustomerStore, type Customer } from '../stores/useCustomer';
@@ -734,7 +735,7 @@ const getImageUrl = (path: string | null | undefined): string | null => {
 const route = useRoute();
 const router = useRouter();
 const $q = useQuasar();
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const { pickLocalized } = useLocalizedField();
 const workStore = useWorkListStore();
 const customerStore = useCustomerStore();
@@ -1038,17 +1039,11 @@ const onAddressSelected = (address: ThaiAddress) => {
 // ─── Map pin (Leaflet) ────────────────────────────────────────────────────
 const showMapPicker = ref(false);
 
+const unitLabels = computed(() => addressUnitLabels(form.province, locale.value));
+
 // ข้อความที่อยู่ที่กรอกไว้ ใช้ให้แผนที่เลื่อนไปยังบริเวณใกล้เคียงก่อนปักหมุด
 const mapSearchQuery = computed(() =>
-  [
-    form.projectName,
-    form.subDistrict ? `ต.${form.subDistrict}` : '',
-    form.district ? `อ.${form.district}` : '',
-    form.province ? `จ.${form.province}` : '',
-    form.postalCode || '',
-  ]
-    .filter((part) => part)
-    .join(' '),
+  [form.projectName, formatThaiAddress(form, { locale: locale.value })].filter((part) => part).join(' '),
 );
 
 const currentCoordinate = computed(() =>
@@ -1325,10 +1320,8 @@ const onSubmit = async () => {
     const addressParts: string[] = [];
     if (form.houseNumber) addressParts.push(`${t('adminWork.createJob.houseNumberLabel')} ${form.houseNumber}`);
     if (form.soi && form.soi !== '-') addressParts.push(`${t('adminWork.createJob.soiLabel')} ${form.soi}`);
-    if (form.subDistrict) addressParts.push(`ต.${form.subDistrict}`);
-    if (form.district) addressParts.push(`อ.${form.district}`);
-    if (form.province) addressParts.push(`จ.${form.province}`);
-    if (form.postalCode) addressParts.push(`${form.postalCode}`);
+    const regionText = formatThaiAddress(form, { locale: locale.value });
+    if (regionText) addressParts.push(regionText);
 
     if (isEditMode.value && editId.value) {
       const existingJob = editingJob.value;

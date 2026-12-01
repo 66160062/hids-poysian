@@ -30,9 +30,6 @@ export default {
     houseNumber: 'เลขที่ {value}',
     floor: 'ชั้น {value}',
     soi: 'ซอย {value}',
-    subDistrict: 'ต.{value}',
-    district: 'อ.{value}',
-    province: 'จ.{value}',
   },
   photo: {
     before: 'ก่อนซ่อม',

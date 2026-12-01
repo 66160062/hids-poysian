@@ -84,11 +84,6 @@ export default {
     daySat: 'Sat',
   },
   propertyCard: {
-    houseNoPrefix: 'No.',
-    soiPrefix: 'Rd. ',
-    subDistrictPrefix: 'Subdistrict ',
-    districtPrefix: 'District ',
-    provincePrefix: 'Province ',
     noAddressForNavigation: 'No address available for navigation',
     inspectionTypeDefect: 'Home Inspection',
     inspectionTypeConstruction: 'Construction Inspection',

@@ -378,6 +378,7 @@ import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
+import { formatThaiAddress } from 'src/utils/thaiAddress';
 import ReviewDialog from 'src/components/ReviewDialog.vue';
 import DefectReport from 'src/components/DefectReport.vue';
 import { useLinkAccess } from 'src/stores/useLinkAccess';
@@ -482,14 +483,9 @@ const currentJobId = computed(() => getJobId());
 const projectFields = computed<FieldRow[]>(() => {
   const job = jobData.value;
   const address = job?.address;
-  const location = [
-    address?.houseNumber,
-    address?.subDistrict ? t('common.address.subDistrict', { value: address.subDistrict }) : '',
-    address?.district ? t('common.address.district', { value: address.district }) : '',
-    address?.province ? t('common.address.province', { value: address.province }) : '',
-  ]
-    .filter(Boolean)
-    .join(' ');
+  const location = address
+    ? formatThaiAddress(address, { locale: locale.value, includeHouse: true })
+    : '';
 
   return [
     { label: t('customer.main.fieldProjectNameTh'), value: job?.projectName || '-' },

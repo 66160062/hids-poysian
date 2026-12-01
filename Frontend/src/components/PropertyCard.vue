@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
+import { formatThaiAddress } from 'src/utils/thaiAddress';
 import { useLocalizedField } from 'src/composables/useLocalizedField';
 import { buildGoogleMapsUrl, parseCoordinate } from 'src/composables/useMapLocation';
 
@@ -41,7 +42,7 @@ const props = defineProps<{
 }>();
 
 const router = useRouter();
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const { pickLocalized } = useLocalizedField();
 
 const goToInspectionInfo = (roundId: number) => {
@@ -65,20 +66,7 @@ const openGoogleMaps = () => {
   // รวมข้อมูลที่อยู่ทั้งหมดเพื่อใช้ค้นหา
   const searchQueryParts = [
     job.projectName,
-    address?.houseNumber
-      ? `${t('components.propertyCard.houseNoPrefix')} ${address.houseNumber}`
-      : '',
-    address?.soi ? `${t('components.propertyCard.soiPrefix')}${address.soi}` : '',
-    address?.subDistrict
-      ? `${t('components.propertyCard.subDistrictPrefix')}${address.subDistrict}`
-      : '',
-    address?.district
-      ? `${t('components.propertyCard.districtPrefix')}${address.district}`
-      : '',
-    address?.province
-      ? `${t('components.propertyCard.provincePrefix')}${address.province}`
-      : '',
-    address?.postalCode || '',
+    address ? formatThaiAddress(address, { locale: locale.value, includeHouse: true }) : '',
   ];
 
   // กรองค่าว่างทิ้ง แล้วต่อเป็นข้อความเดียวด้วยช่องว่าง
@@ -196,13 +184,7 @@ const statusBadgeStyle = (status: string) => statusBadgeStyles[status] ?? { bgCl
             overflow: hidden;
           "
         >
-          {{ t('components.propertyCard.houseNoPrefix') }} {{ item.job.address?.houseNumber || '-' }} {{ t('components.propertyCard.soiPrefix') }}{{
-            item.job.address?.soi || '-'
-          }}
-          {{ t('components.propertyCard.subDistrictPrefix') }}{{ item.job.address?.subDistrict || '-' }} {{ t('components.propertyCard.districtPrefix') }}{{
-            item.job.address?.district || '-'
-          }}
-          {{ t('components.propertyCard.provincePrefix') }}{{ item.job.address?.province || '-' }} {{ item.job.address?.postalCode || '-' }}
+          {{ formatThaiAddress(item.job.address ?? {}, { locale, includeHouse: true }) || '-' }}
         </div>
 
         <div

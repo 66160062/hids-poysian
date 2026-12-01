@@ -138,8 +138,6 @@ export default {
     addressFilledFromMap: 'เติมตำบล/อำเภอ/จังหวัดจากตำแหน่งที่ปักแล้ว',
     houseNumberPlaceholder: 'เลขที่ห้อง/บ้านเลขที่',
     soiPlaceholder: 'ซอย',
-    subDistrictPlaceholder: 'ตำบล/แขวง',
-    districtPlaceholder: 'เขต/อำเภอ',
     provincePlaceholder: 'จังหวัด',
     postalCodePlaceholder: 'รหัสไปรษณีย์',
     projectDetails: 'รายละเอียดของโครงการ',

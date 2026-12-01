@@ -749,6 +749,7 @@ import { cacheKey, peekCache, setCache } from 'src/utils/responseCache';
 import { useRoute, useRouter } from 'vue-router';
 import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
+import { formatThaiAddress } from 'src/utils/thaiAddress';
 import { api } from 'src/boot/axios';
 import { useUserStore } from '../stores/useUser';
 import { useTeamStore } from '../stores/useTeam';
@@ -1297,10 +1298,8 @@ const job = computed(() => {
     if (addr.houseNumber) parts.push(t('common.address.houseNumber', { value: addr.houseNumber }));
     if (addr.floor && addr.floor !== '-' && addr.floor !== '') parts.push(t('common.address.floor', { value: addr.floor }));
     if (addr.soi && addr.soi !== '-' && addr.soi !== '') parts.push(t('common.address.soi', { value: addr.soi }));
-    if (addr.subDistrict) parts.push(t('common.address.subDistrict', { value: addr.subDistrict }));
-    if (addr.district) parts.push(t('common.address.district', { value: addr.district }));
-    if (addr.province) parts.push(t('common.address.province', { value: addr.province }));
-    if (addr.postalCode) parts.push(`${addr.postalCode}`);
+    const regionText = formatThaiAddress(addr, { locale: locale.value });
+    if (regionText) parts.push(regionText);
 
     return parts.length > 0 ? parts.join(' ') : '-';
   };

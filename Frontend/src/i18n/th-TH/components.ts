@@ -83,11 +83,6 @@ export default {
     daySat: 'ส',
   },
   propertyCard: {
-    houseNoPrefix: 'เลขที่',
-    soiPrefix: 'ถ.',
-    subDistrictPrefix: 'ต.',
-    districtPrefix: 'อ.',
-    provincePrefix: 'จ.',
     noAddressForNavigation: 'ไม่พบข้อมูลที่อยู่สำหรับนำทาง',
     inspectionTypeDefect: 'การตรวจบ้าน',
     inspectionTypeConstruction: 'การตรวจก่อสร้าง',

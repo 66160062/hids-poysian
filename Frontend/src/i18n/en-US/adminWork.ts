@@ -138,8 +138,6 @@ export default {
     addressFilledFromMap: 'Sub-district / district / province filled from the pinned location',
     houseNumberPlaceholder: 'Room No. / House No.',
     soiPlaceholder: 'Soi',
-    subDistrictPlaceholder: 'Sub-district',
-    districtPlaceholder: 'District',
     provincePlaceholder: 'Province',
     postalCodePlaceholder: 'Postal Code',
     projectDetails: 'Project Details',

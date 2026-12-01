@@ -31,9 +31,6 @@ export default {
     houseNumber: 'No. {value}',
     floor: 'Floor {value}',
     soi: 'Soi {value}',
-    subDistrict: '{value}',
-    district: '{value}',
-    province: '{value}',
   },
   photo: {
     before: 'BEFORE',

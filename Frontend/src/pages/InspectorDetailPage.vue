@@ -46,13 +46,7 @@
                 class="text-dark"
                 style="font-size: 12px; font-weight: 500"
               >
-                : {{ t('inspector.detail.addressHouseNo') }} {{ jobData.job.address?.houseNumber || '-' }} {{ t('inspector.detail.addressRoad') }} {{
-                  jobData.job.address?.soi || '-'
-                }}
-                {{ t('inspector.detail.addressSubDistrict') }} {{ jobData.job.address?.subDistrict || '-' }} {{ t('inspector.detail.addressDistrict') }} {{
-                  jobData.job.address?.district || '-'
-                }}
-                {{ t('inspector.detail.addressProvince') }} {{ jobData.job.address?.province || '-' }} {{ jobData.job.address?.postalCode || '-' }}
+                : {{ formatThaiAddress(jobData.job.address ?? {}, { locale, includeHouse: true }) || '-' }}
               </span>
             </div>
             <div class="row items-center q-gutter-x-sm">
@@ -495,6 +489,7 @@ import { ref, computed, onMounted, watch } from 'vue';
 import { cacheKey, peekCache, setCache } from 'src/utils/responseCache';
 import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
+import { formatThaiAddress } from 'src/utils/thaiAddress';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from 'src/boot/axios';
 import type { InspectionRound, Defect, InspectionSummaryItem, HousePlan } from 'src/models';
@@ -860,12 +855,7 @@ const openGoogleMaps = () => {
 
   const searchQueryParts = [
     job.projectName,
-    address?.houseNumber ? `${t('inspector.detail.addressHouseNo')} ${address.houseNumber}` : '',
-    address?.soi ? `${t('inspector.detail.addressRoad')}${address.soi}` : '',
-    address?.subDistrict ? `${t('inspector.detail.addressSubDistrict')}${address.subDistrict}` : '',
-    address?.district ? `${t('inspector.detail.addressDistrict')}${address.district}` : '',
-    address?.province ? `${t('inspector.detail.addressProvince')}${address.province}` : '',
-    address?.postalCode || '',
+    address ? formatThaiAddress(address, { locale: locale.value, includeHouse: true }) : '',
   ];
 
   const searchQuery = searchQueryParts.filter((part) => part).join(' ');
