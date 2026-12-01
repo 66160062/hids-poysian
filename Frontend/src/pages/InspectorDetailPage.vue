@@ -411,12 +411,28 @@
                     @click.stop="confirmRemoveHousePlan(planIdx)"
                   />
                 </q-card>
-                <div class="text-caption text-weight-medium q-mt-xs ellipsis">{{ planDisplayName(plan) }}</div>
+                <div class="text-caption text-weight-medium q-mt-xs ellipsis">
+                  {{ planDisplayName(plan, planLayout) }}
+                </div>
                 <div v-if="!plan.floor" class="text-caption text-grey-7">{{ t('components.planPosition.noFloor') }}</div>
               </div>
               <!-- ช่อง "+" อยู่ท้ายกริดเสมอ ชั้นตายตัวตามลำดับ (รูปแรก = ชั้น 1, ถัดไป = ชั้น 2 ...) ไม่ต้องเลือกชั้นเอง -->
-              <HousePlanAddTile :next-floor="nextFloor" :error="newPlanError" @add="addPlanForFloor" />
+              <HousePlanAddTile
+                :next-floor="nextFloor"
+                :error="newPlanError"
+                :layout="planLayout"
+                @add="addPlanForFloor"
+              />
+              <HousePlanExtensionTile :error="extensionError" @add="openExtensionDialog" />
             </div>
+            <HousePlanExtensionDialog
+              v-model="showExtensionDialog"
+              :floors="extensionFloorOptions"
+              :layout="planLayout"
+              :taken="takenExtensions"
+              :default-floor-id="defaultExtensionFloorId"
+              @confirm="addExtensionPlan"
+            />
           </div>
 
           <!-- รูปภาพโครงการ -->
@@ -502,11 +518,20 @@ import type { InspectionRound, Defect, InspectionSummaryItem, HousePlan } from '
 import DefectReport from 'src/components/DefectReport.vue';
 import PlanPositionDialog from 'src/components/PlanPositionDialog.vue';
 import HousePlanAddTile from 'src/components/HousePlanAddTile.vue';
+import HousePlanExtensionTile from 'src/components/HousePlanExtensionTile.vue';
+import HousePlanExtensionDialog from 'src/components/HousePlanExtensionDialog.vue';
 import ConfirmActionDialog from 'src/components/ConfirmActionDialog.vue';
 import { createIconSpinner } from 'src/composables/useIconSpinner';
 import { useLocalizedField } from 'src/composables/useLocalizedField';
 import { buildGoogleMapsUrl, parseCoordinate } from 'src/composables/useMapLocation';
-import { isFloorTakenError, nextPlanFloor, planDisplayName } from 'src/composables/usePlanFloors';
+import {
+  comparePlans,
+  isBadRequestError,
+  isFloorTakenError,
+  nextPlanFloor,
+  planDisplayName,
+} from 'src/composables/usePlanFloors';
+import { planNameFor, type PlanLayout, type PlanSection } from 'src/utils/planNames';
 import { useInspectorJobEditDialog } from 'src/composables/useInspectorJobEditDialog';
 import { useContractorStore } from 'src/stores/useContractor';
 import { useInspectionStore } from 'src/stores/useInspection';
@@ -565,24 +590,50 @@ interface HousePlanItem {
   // ชื่อมาจากชั้นที่ผูกไว้; แปลนเก่าที่ยังไม่มีชั้น (floor = null) ใช้ชื่อเดิมที่เก็บไว้
   name: string;
   nameEn?: string | null;
-  floor: { floorId: number; label: string; labelEn?: string | null } | null;
+  floor: { floorId: number; label: string; labelEn?: string | null; floorOrder?: number | null } | null;
+  // MAIN = แปลนหลักของชั้น, EXTENSION = แปลนส่วนต่อเติม (ชื่ออยู่ใน sectionLabel)
+  section: PlanSection;
+  sectionLabel?: string | null;
   isUploading?: boolean;
 }
 const housePlans = ref<HousePlanItem[]>([]);
 const housePlanFileInput = ref<HTMLInputElement | null>(null);
 
 const inspectionStore = useInspectionStore();
-const newPlanFloorId = ref<number | null>(null);
+// แปลนที่กำลังจะเพิ่ม (ตั้งไว้ก่อนเปิดเลือกไฟล์)
+const pendingPlan = ref<{ floorId: number; section: PlanSection; sectionLabel: string | null } | null>(null);
 const newPlanError = ref<string | null>(null);
+const extensionError = ref<string | null>(null);
+const showExtensionDialog = ref(false);
 
-// ชั้นตายตัวตามลำดับ: รูปแรก = ชั้น 1, ถัดไป = ชั้น 2 ...
+// คอนโด/อพาร์ทเม้นท์ใช้แปลนห้องชุด
+const planLayout = computed<PlanLayout>(() => jobData.value?.job?.houseType?.planLayout ?? 'FLOORS');
+
+// ชั้นตายตัวตามลำดับ: รูปแรก = ชั้น 1, ถัดไป = ชั้น 2 ... (ไม่นับส่วนต่อเติม)
 const nextFloor = computed(() => nextPlanFloor(inspectionStore.floorOptions, housePlans.value));
 
-// เรียงการ์ดตามชั้น (เติมชั้นที่ว่างกลางทางแล้วการ์ดยังอยู่ถูกที่) แปลนเก่าที่ไม่มีชั้นอยู่ท้าย
-function sortHousePlansByFloor() {
+// ส่วนต่อเติมเลือกชั้นได้ทุกชั้น (ยกเว้นตัวเลือก "อื่นๆ") ค่าเริ่มต้นคือชั้นล่างสุดที่มีแปลนหลัก
+const extensionFloorOptions = computed(() => inspectionStore.floorOptions.filter((o) => !o.isOther));
+const defaultExtensionFloorId = computed(
+  () => housePlans.value.find((p) => p.section === 'MAIN' && p.floor)?.floor?.floorId ?? null,
+);
+const takenExtensions = computed(() =>
+  housePlans.value.flatMap((p) =>
+    p.section === 'EXTENSION' && p.floor && p.sectionLabel
+      ? [{ floorId: p.floor.floorId, sectionLabel: p.sectionLabel }]
+      : [],
+  ),
+);
+
+// เรียงการ์ดแบบเดียวกับ backend: ชั้น → แปลนหลักก่อนส่วนต่อเติม → ลำดับที่เพิ่ม แปลนเก่าที่ไม่มีชั้นอยู่ท้าย
+function sortHousePlans() {
   const orderOf = (p: HousePlanItem) =>
-    inspectionStore.floorOptions.find((o) => o.value === p.floor?.floorId)?.order ?? Number.MAX_SAFE_INTEGER;
-  housePlans.value.sort((a, b) => orderOf(a) - orderOf(b));
+    p.floor
+      ? (inspectionStore.floorOptions.find((o) => o.value === p.floor?.floorId)?.order ?? p.floor.floorOrder ?? null)
+      : null;
+  housePlans.value.sort((a, b) =>
+    comparePlans({ floorOrder: orderOf(a), section: a.section }, { floorOrder: orderOf(b), section: b.section }),
+  );
 }
 
 async function loadHousePlans() {
@@ -597,6 +648,8 @@ async function loadHousePlans() {
       name: p.name,
       nameEn: p.nameEn ?? null,
       floor: p.floor ?? null,
+      section: p.section ?? 'MAIN',
+      sectionLabel: p.sectionLabel ?? null,
     }));
   } catch (error) {
     console.error('Failed to load house plans', error);
@@ -605,8 +658,22 @@ async function loadHousePlans() {
 
 // แตะช่อง "+" แล้วเปิดเลือกรูปทันที (ยังอยู่ในการแตะครั้งเดียวกัน เบราว์เซอร์จึงยอมเปิด)
 function addPlanForFloor(floorId: number) {
-  newPlanFloorId.value = floorId;
+  pendingPlan.value = { floorId, section: 'MAIN', sectionLabel: null };
   newPlanError.value = null;
+  extensionError.value = null;
+  housePlanFileInput.value?.click();
+}
+
+function openExtensionDialog() {
+  extensionError.value = null;
+  showExtensionDialog.value = true;
+}
+
+// ยืนยันใน dialog แล้วเปิดเลือกไฟล์ต่อทันที (emit แบบ sync จึงยังอยู่ใน user gesture เดิม)
+function addExtensionPlan({ floorId, sectionLabel }: { floorId: number; sectionLabel: string }) {
+  pendingPlan.value = { floorId, section: 'EXTENSION', sectionLabel };
+  newPlanError.value = null;
+  extensionError.value = null;
   housePlanFileInput.value?.click();
 }
 
@@ -615,38 +682,63 @@ async function handleHousePlanFilesChange(event: Event) {
   const file = target.files?.[0];
   target.value = '';
   const jobId = jobData.value?.job?.jobId;
-  const floorOption = inspectionStore.floorOptions.find((o) => o.value === newPlanFloorId.value);
-  if (!file || !jobId || !floorOption) return;
+  const pending = pendingPlan.value;
+  const floorOption = inspectionStore.floorOptions.find((o) => o.value === pending?.floorId);
+  if (!file || !jobId || !pending || !floorOption) return;
   newPlanError.value = null;
+  extensionError.value = null;
 
-  const floor = { floorId: floorOption.value, label: floorOption.label, labelEn: null };
+  const floor = {
+    floorId: floorOption.value,
+    label: floorOption.label,
+    labelEn: null,
+    floorOrder: floorOption.order ?? null,
+  };
+  const { section, sectionLabel } = pending;
   // แก้ผ่านตัวที่อยู่ใน housePlans (reactive proxy) ไม่ใช่ object ดิบ ไม่งั้นหน้าจอไม่อัปเดต (badge "กำลังอัปโหลด" ค้าง)
   housePlans.value.push({
     url: URL.createObjectURL(file),
-    name: `แปลน${floor.label}`,
+    name: planNameFor(floor, { section, sectionLabel, layout: planLayout.value, locale: 'th-TH' }),
     floor,
+    section,
+    sectionLabel,
     isUploading: true,
   });
   const item = housePlans.value[housePlans.value.length - 1]!;
-  sortHousePlansByFloor();
+  sortHousePlans();
   try {
     const formData = new FormData();
     formData.append('file', file);
     formData.append('floorId', String(floor.floorId));
     formData.append('orderIndex', String(housePlans.value.length));
+    if (section === 'EXTENSION') {
+      formData.append('section', 'EXTENSION');
+      formData.append('sectionLabel', sectionLabel ?? '');
+    }
     const { data } = await api.post<HousePlan>(`/inspection-jobs/${jobId}/house-plans`, formData);
     item.planId = data.planId;
     item.url = getImageUrl(data.imageUrl) || item.url;
     item.name = data.name;
     item.nameEn = data.nameEn ?? null;
     item.floor = data.floor ?? floor;
-    newPlanFloorId.value = null;
+    item.section = data.section ?? section;
+    item.sectionLabel = data.sectionLabel ?? sectionLabel;
+    pendingPlan.value = null;
   } catch (error) {
     console.error('Failed to upload house plan', error);
     housePlans.value.splice(housePlans.value.indexOf(item), 1);
-    newPlanError.value = isFloorTakenError(error)
-      ? t('components.planPosition.floorTaken')
-      : t('inspector.detail.editSaveFailed');
+    // 409 = ชั้นนี้มีแปลนหลักแล้ว / มีส่วนต่อเติมชื่อนี้แล้ว (แยกตามชนิดที่ส่งไป), 400 = ไม่มีชื่อส่วนต่อเติม
+    if (section === 'EXTENSION') {
+      extensionError.value = isFloorTakenError(error)
+        ? t('components.planPosition.extensionNameTaken')
+        : isBadRequestError(error)
+          ? t('components.planPosition.extensionNameRequired')
+          : t('inspector.detail.editSaveFailed');
+    } else {
+      newPlanError.value = isFloorTakenError(error)
+        ? t('components.planPosition.floorTaken')
+        : t('inspector.detail.editSaveFailed');
+    }
   } finally {
     item.isUploading = false;
   }

@@ -14,6 +14,7 @@ export default {
     subDistrict: 'Subdistrict',
     type: 'Type',
     floorSuffix: 'floor(s)',
+    unitFloor: 'Floor {floor}',
     area: 'Area',
     areaUnit: 'sqm',
     customerInfo: 'Customer Information',

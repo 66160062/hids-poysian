@@ -372,7 +372,7 @@ import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
 import { api } from 'src/boot/axios';
 import IconBounceSpinner from 'src/components/IconBounceSpinner.vue';
-import { isFloorTakenError, nextPlanFloor, planDisplayName } from 'src/composables/usePlanFloors';
+import { isFloorTakenError, isMainPlan, nextPlanFloor, planDisplayName } from 'src/composables/usePlanFloors';
 import { useInspectionStore } from 'src/stores/useInspection';
 import type { HousePlan } from 'src/models';
 import { thumbUrl } from 'src/utils/thumb';
@@ -673,9 +673,9 @@ const fetchPlans = async () => {
         const found = plans.value.find((p) => p.planId === props.initialPlanId);
         activePlan.value = found ?? firstPlan;
       } else if (props.selectedFloorId) {
-        const matchingFloorPlan = plans.value.find(
-          (p) => p.floor?.floorId === props.selectedFloorId,
-        );
+        // แปลนหลักของชั้นนั้นก่อน (ส่วนต่อเติมของชั้นเดียวกันสลับเลือกเองจากภาพย่อ)
+        const onFloor = plans.value.filter((p) => p.floor?.floorId === props.selectedFloorId);
+        const matchingFloorPlan = onFloor.find((p) => isMainPlan(p)) ?? onFloor[0];
         activePlan.value = matchingFloorPlan ?? firstPlan;
       } else {
         activePlan.value = firstPlan;

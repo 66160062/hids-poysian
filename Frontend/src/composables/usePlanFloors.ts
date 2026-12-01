@@ -1,32 +1,38 @@
 import { isAxiosError } from 'axios';
 import type { HousePlan } from 'src/models';
-import type { SelectOption } from 'src/stores/useInspection';
-import { localizedText } from 'src/composables/useLocalizedField';
+import { currentLocale, localizedText } from 'src/composables/useLocalizedField';
+import { planNameFor, type PlanLayout } from 'src/utils/planNames';
 
-// ชื่อแปลนที่โชว์ = ชื่อที่เก็บไว้ (backend ตั้งเป็น แปลน{ชื่อชั้น} ทุกครั้งที่สร้าง/ย้ายชั้น และแปลนเก่ามีชื่อเดิม เช่น "แปลนบ้าน 1")
-// แปลนที่ยังไม่มีชื่อ (ไม่ควรเกิด) จึงค่อยถอยไปใช้ชื่อชั้น
-export function planDisplayName(plan: Pick<HousePlan, 'name' | 'nameEn' | 'floor'>): string {
+export { nextPlanFloor, comparePlans, isMainPlan } from 'src/utils/planNames';
+
+// ชื่อแปลนที่โชว์ = ชื่อที่เก็บไว้ (backend ตั้งจากชั้น/ชนิดแปลน/ชื่อส่วนต่อเติมทุกครั้งที่สร้าง/ย้ายชั้น และแปลนเก่ามีชื่อเดิม เช่น "แปลนบ้าน 1")
+// แปลนที่ยังไม่มีชื่อ (ไม่ควรเกิด) จึงค่อยถอยไปคำนวณจากชั้น
+export function planDisplayName(
+  plan: Pick<HousePlan, 'name' | 'nameEn' | 'floor'> & Partial<Pick<HousePlan, 'section' | 'sectionLabel'>>,
+  layout: PlanLayout = 'FLOORS',
+): string {
   if (!plan.name && plan.floor) {
-    return localizedText(`แปลน${plan.floor.label}`, plan.floor.labelEn ? `${plan.floor.labelEn} Plan` : null);
+    return planNameFor(plan.floor, {
+      section: plan.section ?? 'MAIN',
+      sectionLabel: plan.sectionLabel ?? null,
+      layout,
+      locale: currentLocale(),
+    });
   }
   return localizedText(plan.name, plan.nameEn);
 }
 
-// แปลนเรียงตามชั้นแบบตายตัว: รูปแรก = ชั้น 1, รูปถัดไป = ชั้น 2 ... ชั้น 10 แล้วชั้นลอย (ตาม floor_order)
-// ใช้เฉพาะชั้นมาตรฐาน (มี order) ไม่รวม "อื่นๆ" และชั้นที่ผู้ตรวจพิมพ์เอง
-// ถ้าลบแปลนชั้นกลางทิ้ง ช่อง "+" จะเติมชั้นที่ว่างที่ต่ำสุดก่อน คืน null เมื่อทุกชั้นมีแปลนแล้ว
-export function nextPlanFloor(
-  floors: SelectOption[],
-  plans: { floor?: { floorId: number } | null }[],
-): SelectOption | null {
-  const taken = new Set(plans.flatMap((p) => (p.floor ? [p.floor.floorId] : [])));
-  const standard = floors
-    .filter((f) => !f.isOther && f.order != null)
-    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-  return standard.find((f) => !taken.has(f.value)) ?? null;
+// ประเภทบ้านแบบห้องชุด (คอนโด/อพาร์ทเม้นท์) ใช้แปลนห้องชุดแทนแปลนรายชั้น
+export function isUnitLayout(houseType: { planLayout?: PlanLayout | null } | null | undefined): boolean {
+  return houseType?.planLayout === 'UNIT';
 }
 
-// 409 จาก backend = งานนี้มีแปลนอยู่ในชั้นนั้นแล้ว
+// 409 จาก backend = ชั้นนั้นมีแปลนหลักแล้ว หรือมีส่วนต่อเติมชื่อนี้แล้ว (แยกตาม section ที่ส่งไป)
 export function isFloorTakenError(err: unknown): boolean {
   return isAxiosError(err) && err.response?.status === 409;
+}
+
+// 400 จาก backend ตอนเพิ่มส่วนต่อเติม = ไม่มีชื่อส่วนต่อเติม
+export function isBadRequestError(err: unknown): boolean {
+  return isAxiosError(err) && err.response?.status === 400;
 }

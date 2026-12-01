@@ -131,7 +131,12 @@
                 <div class="col-6">
                   <div class="text-caption text-grey-7">{{ t('reports.defect.type') }}</div>
                   <div class="text-caption text-bold">
-                    {{ pickLocalized(round.job.houseType?.name, round.job.houseType?.nameEn) }} {{ round.job.address?.floor }} {{ t('reports.defect.floorSuffix') }}
+                    {{ pickLocalized(round.job.houseType?.name, round.job.houseType?.nameEn) }}
+                    <!-- ห้องชุด: เลขชั้นคือชั้นที่ห้องอยู่ ไม่ใช่จำนวนชั้น -->
+                    <template v-if="round.job.houseType?.planLayout === 'UNIT'">
+                      {{ t('reports.defect.unitFloor', { floor: round.job.address?.floor }) }}
+                    </template>
+                    <template v-else>{{ round.job.address?.floor }} {{ t('reports.defect.floorSuffix') }}</template>
                   </div>
                 </div>
                 <div class="col-6">
@@ -831,8 +836,9 @@ function pickLocalized(th: string | null | undefined, en: string | null | undefi
 function localizedName(item: { name?: string | null; nameEn?: string | null } | null | undefined): string {
   return pickLocalized(item?.name, item?.nameEn);
 }
-import type { InspectionRound, Defect, InspectionSummaryItem } from 'src/models';
+import type { InspectionRound, Defect, InspectionSummaryItem, HousePlan } from 'src/models';
 import { clusterPlanPins } from 'src/utils/planPinClusters';
+import { planNameFor } from 'src/utils/planNames';
 import PoysianLogo from 'src/assets/Logos/Poysian.png';
 import LineLogo from 'src/assets/Logos/LINE.png';
 import FacebookLogo from 'src/assets/Logos/Facebook.png';
@@ -1393,15 +1399,24 @@ const hasAiSummary = computed(
   () => props.round.completionPercent != null || !!aiSummaryDisplay.value,
 );
 
-// ชื่อชั้นต่อท้ายชื่อแปลน: ไม่ต้องใส่เมื่อชื่อแปลนมาจากชื่อชั้นอยู่แล้ว (แปลน{ชั้น}) เหลือไว้เฉพาะแปลนที่ตั้งชื่อเอง
+// ชื่อชั้นต่อท้ายชื่อแปลน: ไม่ต้องใส่เมื่อชื่อที่เก็บไว้ตั้งจากชั้นอยู่แล้ว (แปลน{ชั้น}, แปลนห้องชุด..., และชื่อส่วนต่อเติมต่อท้าย)
+// เหลือไว้เฉพาะแปลนเก่าที่ตั้งชื่อเอง
 function planFloorLabel(
-  plan: { name?: string | null; nameEn?: string | null; floor?: { label: string; labelEn?: string | null } | null } | null | undefined,
+  plan: Pick<HousePlan, 'name' | 'nameEn' | 'floor' | 'section' | 'sectionLabel'> | null | undefined,
 ): string | null {
   const floor = plan?.floor;
   if (!floor) return null;
-  const derivedTh = `แปลน${floor.label.trim()}`;
-  const derivedEn = floor.labelEn ? `${floor.labelEn.trim()} Plan` : null;
-  if (plan?.name === derivedTh || (derivedEn !== null && plan?.nameEn === derivedEn)) return null;
+  const derived = (['FLOORS', 'UNIT'] as const).flatMap((layout) =>
+    ['th-TH', 'en-US'].map((loc) =>
+      planNameFor(floor, {
+        section: plan.section ?? 'MAIN',
+        sectionLabel: plan.sectionLabel ?? null,
+        layout,
+        locale: loc,
+      }),
+    ),
+  );
+  if (derived.includes(plan.name) || (plan.nameEn && derived.includes(plan.nameEn))) return null;
   return pickLocalized(floor.label, floor.labelEn) || null;
 }
 
