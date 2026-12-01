@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsNumber, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsIn, IsNumber, IsOptional, IsString, MaxLength } from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class UpdateHousePlanDto {
@@ -32,4 +32,23 @@ export class UpdateHousePlanDto {
   @Type(() => Number)
   @IsNumber()
   floorId?: number;
+
+  @ApiProperty({
+    description: 'ชนิดแปลน (MAIN | EXTENSION) — เปลี่ยนแล้วชื่อแปลนถูกตั้งใหม่',
+    enum: ['MAIN', 'EXTENSION'],
+    required: false,
+  })
+  @IsOptional()
+  @IsIn(['MAIN', 'EXTENSION'])
+  section?: 'MAIN' | 'EXTENSION';
+
+  @ApiProperty({
+    description: 'ชื่อส่วนต่อเติม (จำเป็นเมื่อ section = EXTENSION)',
+    example: 'ส่วนต่อเติมหลังบ้าน',
+    required: false,
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  sectionLabel?: string | null;
 }

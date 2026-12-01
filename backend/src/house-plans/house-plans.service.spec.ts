@@ -21,7 +21,7 @@ describe('HousePlansService', () => {
     remove: jest.Mock;
   };
   let jobsRepo: {
-    findOneBy: jest.Mock;
+    findOne: jest.Mock;
   };
   let floorRepo: {
     findOneBy: jest.Mock;
@@ -40,7 +40,7 @@ describe('HousePlansService', () => {
       remove: jest.fn(),
     };
     jobsRepo = {
-      findOneBy: jest.fn(),
+      findOne: jest.fn(),
     };
     floorRepo = {
       findOneBy: jest.fn(),
@@ -68,15 +68,61 @@ describe('HousePlansService', () => {
   });
 
   describe('planNamesFor', () => {
+    const floor = (label: string, labelEn: string | null) =>
+      ({ label, labelEn }) as never;
+
     it('trims the floor labels', () => {
       expect(
-        service.planNamesFor({ label: ' ชั้น 1 ', labelEn: ' Floor 1 ' } as never),
+        service.planNamesFor(floor(' ชั้น 1 ', ' Floor 1 '), {
+          section: 'MAIN',
+          layout: 'FLOORS',
+        }),
       ).toEqual({ name: 'แปลนชั้น 1', nameEn: 'Floor 1 Plan' });
+    });
+
+    it('keeps the floor name for a main plan in FLOORS layout', () => {
+      expect(
+        service.planNamesFor(floor('ชั้น 2', 'Floor 2'), {
+          section: 'MAIN',
+          layout: 'FLOORS',
+        }),
+      ).toEqual({ name: 'แปลนชั้น 2', nameEn: 'Floor 2 Plan' });
+    });
+
+    it('names the first floor of a UNIT layout as the unit plan', () => {
+      expect(
+        service.planNamesFor(floor('ชั้น 1', 'Floor 1'), {
+          section: 'MAIN',
+          layout: 'UNIT',
+        }),
+      ).toEqual({ name: 'แปลนห้องชุด', nameEn: 'Unit Plan' });
+    });
+
+    it('appends the floor for other floors of a UNIT layout', () => {
+      expect(
+        service.planNamesFor(floor('ชั้น 2', 'Floor 2'), {
+          section: 'MAIN',
+          layout: 'UNIT',
+        }),
+      ).toEqual({ name: 'แปลนห้องชุด ชั้น 2', nameEn: 'Unit Plan – Floor 2' });
+    });
+
+    it('appends the section label for an extension plan', () => {
+      expect(
+        service.planNamesFor(floor('ชั้น 1', 'Floor 1'), {
+          section: 'EXTENSION',
+          sectionLabel: 'ส่วนต่อเติมหลังบ้าน',
+          layout: 'FLOORS',
+        }),
+      ).toEqual({
+        name: 'แปลนชั้น 1 - ส่วนต่อเติมหลังบ้าน',
+        nameEn: 'Floor 1 Plan – ส่วนต่อเติมหลังบ้าน',
+      });
     });
   });
 
   describe('findByJob', () => {
-    it('returns plans ordered by floor order, orderIndex and createdAt', async () => {
+    it('returns plans ordered by floor order, section (main first), orderIndex and createdAt', async () => {
       const mockPlans = [
         { planId: 1, name: 'แปลนชั้น 1', orderIndex: 0 },
         { planId: 2, name: 'แปลนชั้น 2', orderIndex: 1 },
@@ -89,6 +135,7 @@ describe('HousePlansService', () => {
         where: { job: { jobId: 10 } },
         order: {
           floor: { floorOrder: { direction: 'ASC', nulls: 'LAST' } },
+          section: 'DESC',
           orderIndex: 'ASC',
           createdAt: 'ASC',
         },
@@ -105,7 +152,7 @@ describe('HousePlansService', () => {
     });
 
     it('throws NotFoundException if job does not exist', async () => {
-      jobsRepo.findOneBy.mockResolvedValue(null);
+      jobsRepo.findOne.mockResolvedValue(null);
       const file = { buffer: Buffer.from('test') } as Express.Multer.File;
 
       await expect(service.create(999, file, { floorId: 1 })).rejects.toThrow(
@@ -118,7 +165,7 @@ describe('HousePlansService', () => {
       const mockJob = { jobId: 1, projectName: 'Project A' };
       const mockFloor = { floorId: 2, label: 'ชั้น 2', labelEn: 'Floor 2' };
 
-      jobsRepo.findOneBy.mockResolvedValue(mockJob);
+      jobsRepo.findOne.mockResolvedValue(mockJob);
       floorRepo.findOneBy.mockResolvedValue(mockFloor);
       storageService.uploadImage.mockResolvedValue('/plans/test.webp');
       housePlansRepo.create.mockImplementation((val) => val);
@@ -155,7 +202,7 @@ describe('HousePlansService', () => {
     const floor2 = { floorId: 2, label: 'ชั้น 2', labelEn: 'Floor 2' };
 
     beforeEach(() => {
-      jobsRepo.findOneBy.mockResolvedValue({ jobId: 1 });
+      jobsRepo.findOne.mockResolvedValue({ jobId: 1 });
       floorRepo.findOneBy.mockResolvedValue(floor2);
       housePlansRepo.create.mockImplementation((val) => val);
       housePlansRepo.save.mockImplementation(async (val) => val);
@@ -195,6 +242,168 @@ describe('HousePlansService', () => {
       await expect(service.create(1, file, { floorId: 99 })).rejects.toThrow(
         NotFoundException,
       );
+    });
+  });
+
+  describe('create (sections and layout)', () => {
+    const file = { buffer: Buffer.from('test') } as Express.Multer.File;
+    const floor1 = { floorId: 1, label: 'ชั้น 1', labelEn: 'Floor 1' };
+
+    beforeEach(() => {
+      jobsRepo.findOne.mockResolvedValue({ jobId: 1 });
+      floorRepo.findOneBy.mockResolvedValue(floor1);
+      housePlansRepo.create.mockImplementation((val) => val);
+      housePlansRepo.save.mockImplementation(async (val) => val);
+      storageService.uploadImage.mockResolvedValue('/plans/x.webp');
+    });
+
+    it('allows an extension plan on a floor that already has a main plan', async () => {
+      housePlansRepo.find.mockResolvedValue([]);
+      await service.create(1, file, {
+        floorId: 1,
+        section: 'EXTENSION',
+        sectionLabel: ' ส่วนต่อเติมหลังบ้าน ',
+      });
+      expect(housePlansRepo.findOne).not.toHaveBeenCalled();
+      expect(housePlansRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'แปลนชั้น 1 - ส่วนต่อเติมหลังบ้าน',
+          nameEn: 'Floor 1 Plan – ส่วนต่อเติมหลังบ้าน',
+          section: 'EXTENSION',
+          sectionLabel: 'ส่วนต่อเติมหลังบ้าน',
+        }),
+      );
+    });
+
+    it('rejects a second main plan on the same floor', async () => {
+      housePlansRepo.findOne.mockResolvedValue({ planId: 9 });
+      await expect(
+        service.create(1, file, { floorId: 1, section: 'MAIN' }),
+      ).rejects.toThrow(new ConflictException('ชั้นนี้มีแปลนแล้ว'));
+    });
+
+    it.each([undefined, '', '   '])(
+      'rejects an extension plan with label %p',
+      async (sectionLabel) => {
+        await expect(
+          service.create(1, file, {
+            floorId: 1,
+            section: 'EXTENSION',
+            sectionLabel,
+          }),
+        ).rejects.toThrow(new BadRequestException('กรุณาระบุชื่อส่วนต่อเติม'));
+        expect(storageService.uploadImage).not.toHaveBeenCalled();
+      },
+    );
+
+    it('rejects a duplicate extension label on the same floor (normalized)', async () => {
+      housePlansRepo.find.mockResolvedValue([
+        { planId: 4, sectionLabel: 'หลังบ้าน' },
+      ]);
+      await expect(
+        service.create(1, file, {
+          floorId: 1,
+          section: 'EXTENSION',
+          sectionLabel: ' หลังบ้าน ',
+        }),
+      ).rejects.toThrow(new ConflictException('ชั้นนี้มีส่วนต่อเติมชื่อนี้แล้ว'));
+      expect(storageService.uploadImage).not.toHaveBeenCalled();
+    });
+
+    it('uses unit-style names when the job house type is UNIT', async () => {
+      jobsRepo.findOne.mockResolvedValue({
+        jobId: 1,
+        houseType: { planLayout: 'UNIT' },
+      });
+      housePlansRepo.findOne.mockResolvedValue(null);
+      await service.create(1, file, { floorId: 1 });
+      expect(housePlansRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'แปลนห้องชุด',
+          nameEn: 'Unit Plan',
+          section: 'MAIN',
+          sectionLabel: null,
+        }),
+      );
+    });
+  });
+
+  describe('update (sections)', () => {
+    it('keeps the stored name when floor, section and label are not sent', async () => {
+      housePlansRepo.findOne.mockResolvedValue({
+        planId: 5,
+        name: 'แปลนบ้านหลังเก่า',
+        nameEn: null,
+        section: 'MAIN',
+        floor: { floorId: 1 },
+        job: { jobId: 1 },
+      });
+      housePlansRepo.save.mockImplementation(async (val) => val);
+
+      const result = await service.update(5, {});
+
+      expect(result.name).toBe('แปลนบ้านหลังเก่า');
+      expect(housePlansRepo.find).not.toHaveBeenCalled();
+    });
+
+    it('renames when the section label changes', async () => {
+      housePlansRepo.findOne.mockResolvedValue({
+        planId: 5,
+        name: 'แปลนชั้น 1 - เก่า',
+        section: 'EXTENSION',
+        sectionLabel: 'เก่า',
+        floor: { floorId: 1, label: 'ชั้น 1', labelEn: 'Floor 1' },
+        job: { jobId: 1 },
+      });
+      housePlansRepo.find.mockResolvedValue([
+        { planId: 5, sectionLabel: 'เก่า' },
+      ]);
+      housePlansRepo.save.mockImplementation(async (val) => val);
+
+      const result = await service.update(5, { sectionLabel: 'ใหม่' });
+
+      expect(result).toMatchObject({
+        name: 'แปลนชั้น 1 - ใหม่',
+        nameEn: 'Floor 1 Plan – ใหม่',
+        sectionLabel: 'ใหม่',
+      });
+    });
+
+    it('rejects turning a plan into a duplicate extension label', async () => {
+      housePlansRepo.findOne.mockResolvedValue({
+        planId: 5,
+        section: 'EXTENSION',
+        sectionLabel: 'เก่า',
+        floor: { floorId: 1, label: 'ชั้น 1', labelEn: 'Floor 1' },
+        job: { jobId: 1 },
+      });
+      housePlansRepo.find.mockResolvedValue([
+        { planId: 8, sectionLabel: 'ใหม่' },
+      ]);
+      await expect(
+        service.update(5, { sectionLabel: 'ใหม่' }),
+      ).rejects.toBeInstanceOf(ConflictException);
+    });
+
+    it('turns an extension back into a main plan and clears its label', async () => {
+      housePlansRepo.findOne
+        .mockResolvedValueOnce({
+          planId: 5,
+          section: 'EXTENSION',
+          sectionLabel: 'หลังบ้าน',
+          floor: { floorId: 1, label: 'ชั้น 1', labelEn: 'Floor 1' },
+          job: { jobId: 1 },
+        })
+        .mockResolvedValueOnce(null);
+      housePlansRepo.save.mockImplementation(async (val) => val);
+
+      const result = await service.update(5, { section: 'MAIN' });
+
+      expect(result).toMatchObject({
+        name: 'แปลนชั้น 1',
+        section: 'MAIN',
+        sectionLabel: null,
+      });
     });
   });
 

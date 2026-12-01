@@ -17,6 +17,10 @@ export class HouseType {
   @Column({ type: 'varchar', length: 255, nullable: true })
   nameEn!: string | null;
 
+  // FLOORS = แปลนต่อชั้น, UNIT = แปลนห้องชุด (คอนโด/อพาร์ทเม้นท์)
+  @Column({ type: 'varchar', length: 10, default: 'FLOORS' })
+  planLayout!: 'FLOORS' | 'UNIT';
+
   @DeleteDateColumn()
   deleted_at!: Date;
 }
