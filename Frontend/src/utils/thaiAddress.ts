@@ -31,12 +31,15 @@ export function addressUnitLabels(
 
 export function formatThaiAddress(
   addr: ThaiAddressParts,
-  opts: { locale?: string; includeHouse?: boolean } = {},
+  opts: { locale?: string; includeHouse?: boolean; includeSoi?: boolean } = {},
 ): string {
-  const clean = (v: string | null | undefined) => v?.trim() || ''
+  const clean = (v: string | null | undefined) => {
+    const t = v?.trim() || ''
+    return t === '-' ? '' : t
+  }
   const isEnglish = (opts.locale ?? 'th-TH').startsWith('en')
   const house = opts.includeHouse ? clean(addr.houseNumber) : ''
-  const soi = clean(addr.soi)
+  const soi = opts.includeSoi === false ? '' : clean(addr.soi)
   const subDistrict = clean(addr.subDistrict)
   const district = clean(addr.district)
   const province = clean(addr.province)

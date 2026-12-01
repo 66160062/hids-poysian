@@ -814,7 +814,7 @@ const job = computed(() => {
     if (addr.houseNumber) parts.push(t('common.address.houseNumber', { value: addr.houseNumber }));
     if (addr.floor && addr.floor !== '-' && addr.floor !== '') parts.push(t('common.address.floor', { value: addr.floor }));
     if (addr.soi && addr.soi !== '-' && addr.soi !== '') parts.push(t('common.address.soi', { value: addr.soi }));
-    const regionText = formatThaiAddress(addr, { locale: locale.value });
+    const regionText = formatThaiAddress(addr, { locale: locale.value, includeSoi: false });
     if (regionText) parts.push(regionText);
 
     return parts.length > 0 ? parts.join(' ') : '-';

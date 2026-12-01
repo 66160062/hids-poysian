@@ -1043,7 +1043,7 @@ const unitLabels = computed(() => addressUnitLabels(form.province, locale.value)
 
 // ข้อความที่อยู่ที่กรอกไว้ ใช้ให้แผนที่เลื่อนไปยังบริเวณใกล้เคียงก่อนปักหมุด
 const mapSearchQuery = computed(() =>
-  [form.projectName, formatThaiAddress(form, { locale: locale.value })].filter((part) => part).join(' '),
+  [form.projectName, formatThaiAddress(form, { locale: locale.value, includeSoi: false })].filter((part) => part).join(' '),
 );
 
 const currentCoordinate = computed(() =>
@@ -1320,7 +1320,7 @@ const onSubmit = async () => {
     const addressParts: string[] = [];
     if (form.houseNumber) addressParts.push(`${t('adminWork.createJob.houseNumberLabel')} ${form.houseNumber}`);
     if (form.soi && form.soi !== '-') addressParts.push(`${t('adminWork.createJob.soiLabel')} ${form.soi}`);
-    const regionText = formatThaiAddress(form, { locale: locale.value });
+    const regionText = formatThaiAddress(form, { locale: locale.value, includeSoi: false });
     if (regionText) addressParts.push(regionText);
 
     if (isEditMode.value && editId.value) {

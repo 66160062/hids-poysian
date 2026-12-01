@@ -24,6 +24,12 @@ describe('thaiAddress', () => {
   it('skips empty parts', () => {
     expect(formatThaiAddress({ province: 'ชลบุรี' })).toBe('จ.ชลบุรี')
   })
+  it('treats placeholder dash as empty', () => {
+    expect(formatThaiAddress({ houseNumber: '-', soi: '-', province: 'ชลบุรี' }, { includeHouse: true })).toBe('จ.ชลบุรี')
+  })
+  it('can omit soi so callers that print it separately do not duplicate it', () => {
+    expect(formatThaiAddress({ soi: '5', subDistrict: 'แสนสุข', province: 'ชลบุรี' }, { includeSoi: false })).toBe('ต.แสนสุข จ.ชลบุรี')
+  })
   it('formats English addresses', () => {
     expect(formatThaiAddress({ houseNumber: '99/1', soi: '5', subDistrict: 'Saensuk', district: 'Mueang', province: 'Chonburi', postalCode: '20130' }, { locale: 'en-US', includeHouse: true }))
       .toBe('99/1 Soi 5, Sub-district Saensuk, District Mueang, Chonburi 20130')
