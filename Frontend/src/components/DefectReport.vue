@@ -1102,9 +1102,12 @@ const isReportStale = ref(false);
 // URL ของ PDF ที่ backend cache ไว้ (ได้มาจาก poll freshness) — เก็บไว้ให้ปุ่มดาวน์โหลดเป็นลิงก์ตรงๆ
 // ได้ (ต้อง window.open แบบ sync ใน click handler ไม่งั้น iOS Safari บล็อก popup เพราะ gesture หลุดตอน await)
 const reportUrl = ref<string | null>(null);
-// เช็ครอบแรกเสร็จแล้วแต่ยังไม่มี PDF = backend กำลังสร้างอยู่
-const hasCheckedReport = ref(false);
-const isGenerating = computed(() => hasCheckedReport.value && !reportUrl.value);
+// checking = ยังไม่ได้คำตอบ, generating = ตอบว่า stale และยังไม่มีไฟล์ (backend กำลังสร้าง),
+// unavailable = เช็คเสร็จแต่ไม่มีไฟล์และไม่มีอะไรกำลังสร้าง (รอบเก่า/อนุมัติแล้วไม่มี cache/เช็คพัง) → ต้อง export ฝั่ง client
+type ReportState = 'checking' | 'generating' | 'ready' | 'unavailable';
+const reportState = ref<ReportState>('checking');
+const isGenerating = computed(() => reportState.value === 'generating');
+const canClientExport = computed(() => reportState.value === 'unavailable');
 let freshnessTimer: ReturnType<typeof setInterval> | null = null;
 let resizeObserver: ResizeObserver | null = null;
 
@@ -1127,14 +1130,15 @@ async function checkReportFreshness() {
       },
     );
     reportUrl.value = data.url ?? null;
-    hasCheckedReport.value = true;
+    reportState.value = reportUrl.value ? 'ready' : data.isStale ? 'generating' : 'unavailable';
     isReportStale.value = data.isStale;
     if (!data.isStale && freshnessTimer) {
       clearInterval(freshnessTimer);
       freshnessTimer = null;
     }
   } catch {
-    // เช็คไม่สำเร็จ ไม่โชว์ banner ผิดๆ ปล่อยผ่านเงียบๆ
+    // เช็คไม่สำเร็จ ไม่โชว์ banner ผิดๆ — แต่ถ้ายังไม่มี URL ต้องเปิดทาง export ฝั่ง client ไว้ไม่ให้ปุ่มค้าง
+    if (!reportUrl.value) reportState.value = 'unavailable';
   }
 }
 
@@ -1151,7 +1155,7 @@ watch(locale, () => {
   isReportStale.value = false;
   // URL เป็นของภาษาเดิม — ล้างทิ้งจนกว่า poll ของภาษาใหม่จะตอบ ไม่งั้นปุ่มจะเปิดไฟล์ผิดภาษา
   reportUrl.value = null;
-  hasCheckedReport.value = false;
+  reportState.value = 'checking';
   startFreshnessPolling();
 });
 
@@ -1652,8 +1656,9 @@ const generatedAtLabel = computed(() => {
 // ห้ามมี await ก่อน window.open เพราะ iOS Safari/PWA บล็อก popup ที่เปิดหลัง await (gesture หลุด)
 // ถ้ายังไม่มี (เช่นรอบแรกที่ debounce ยังไม่ settle) หรือเป็นโหมดกรองตามหมวด (PDF ที่ cache คือฉบับเต็ม
 // ไม่ตรงกับที่กรอง) ค่อย fallback ไปสร้างฝั่ง client ผ่าน window.print()
-function exportPdf(forceClientSide = false) {
-  if (!forceClientSide && reportUrl.value) {
+// เทียบ === true เพราะถ้าหน้าไหนเผลอ @click="exportPdf" จะได้ event ส่งมาแทน boolean
+function exportPdf(forceClientSide: boolean = false) {
+  if (forceClientSide !== true && reportUrl.value) {
     window.open(reportUrl.value, '_blank');
     return;
   }
@@ -1713,6 +1718,7 @@ const printPdf = () => {
 defineExpose({
   reportUrl: readonly(reportUrl),
   isGenerating: readonly(isGenerating),
+  canClientExport: readonly(canClientExport),
   exportPdf,
   printPdf,
 });

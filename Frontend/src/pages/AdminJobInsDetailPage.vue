@@ -803,12 +803,13 @@
             color="primary"
             icon="download"
             :label="t('adminJobs.inspection.downloadPdf')"
-            type="a"
+            :type="pdfReportRef?.reportUrl ? 'a' : 'button'"
             :href="pdfReportRef?.reportUrl ?? undefined"
             target="_blank"
             rel="noopener"
-            :disable="!pdfReportRef?.reportUrl"
+            :disable="!pdfReportRef?.reportUrl && !pdfReportRef?.canClientExport"
             :loading="pdfReportRef?.isGenerating"
+            @click="!pdfReportRef?.reportUrl && pdfReportRef?.exportPdf(true)"
           />
         </q-toolbar>
 
