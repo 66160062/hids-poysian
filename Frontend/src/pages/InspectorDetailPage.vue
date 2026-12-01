@@ -46,13 +46,7 @@
                 class="text-dark"
                 style="font-size: 12px; font-weight: 500"
               >
-                : {{ t('inspector.detail.addressHouseNo') }} {{ jobData.job.address?.houseNumber || '-' }} {{ t('inspector.detail.addressRoad') }} {{
-                  jobData.job.address?.soi || '-'
-                }}
-                {{ t('inspector.detail.addressSubDistrict') }} {{ jobData.job.address?.subDistrict || '-' }} {{ t('inspector.detail.addressDistrict') }} {{
-                  jobData.job.address?.district || '-'
-                }}
-                {{ t('inspector.detail.addressProvince') }} {{ jobData.job.address?.province || '-' }} {{ jobData.job.address?.postalCode || '-' }}
+                : {{ formatThaiAddress(jobData.job.address ?? {}, { locale, includeHouse: true }) || '-' }}
               </span>
             </div>
             <div class="row items-center q-gutter-x-sm">
@@ -301,7 +295,13 @@
             color="primary"
             icon="download"
             :label="t('inspector.detail.downloadPdf')"
-            @click="pdfReportRef?.exportPdf()"
+            :type="pdfReportRef?.reportUrl ? 'a' : 'button'"
+            :href="pdfReportRef?.reportUrl ?? undefined"
+            target="_blank"
+            rel="noopener"
+            :disable="!pdfReportRef?.reportUrl && !pdfReportRef?.canClientExport"
+            :loading="pdfReportRef?.isGenerating"
+            @click="!pdfReportRef?.reportUrl && pdfReportRef?.exportPdf(true)"
           />
         </q-toolbar>
 
@@ -323,6 +323,7 @@
     <PlanPositionDialog
       v-model="showHousePlanDialog"
       :job-id="jobData?.job?.jobId ?? null"
+      :layout="planLayout"
       readonly
     />
 
@@ -411,12 +412,28 @@
                     @click.stop="confirmRemoveHousePlan(planIdx)"
                   />
                 </q-card>
-                <div class="text-caption text-weight-medium q-mt-xs ellipsis">{{ planDisplayName(plan) }}</div>
+                <div class="text-caption text-weight-medium q-mt-xs ellipsis">
+                  {{ planDisplayName(plan, planLayout) }}
+                </div>
                 <div v-if="!plan.floor" class="text-caption text-grey-7">{{ t('components.planPosition.noFloor') }}</div>
               </div>
               <!-- ช่อง "+" อยู่ท้ายกริดเสมอ ชั้นตายตัวตามลำดับ (รูปแรก = ชั้น 1, ถัดไป = ชั้น 2 ...) ไม่ต้องเลือกชั้นเอง -->
-              <HousePlanAddTile :next-floor="nextFloor" :error="newPlanError" @add="addPlanForFloor" />
+              <HousePlanAddTile
+                :next-floor="nextFloor"
+                :error="newPlanError"
+                :layout="planLayout"
+                @add="addPlanForFloor"
+              />
+              <HousePlanExtensionTile :error="extensionError" @add="openExtensionDialog" />
             </div>
+            <HousePlanExtensionDialog
+              v-model="showExtensionDialog"
+              :floors="extensionFloorOptions"
+              :layout="planLayout"
+              :taken="takenExtensions"
+              :default-floor-id="defaultExtensionFloorId"
+              @confirm="addExtensionPlan"
+            />
           </div>
 
           <!-- รูปภาพโครงการ -->
@@ -495,17 +512,26 @@ import { ref, computed, onMounted, watch } from 'vue';
 import { cacheKey, peekCache, setCache } from 'src/utils/responseCache';
 import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
+import { formatThaiAddress } from 'src/utils/thaiAddress';
 import { useRoute, useRouter } from 'vue-router';
 import { api } from 'src/boot/axios';
 import type { InspectionRound, Defect, InspectionSummaryItem, HousePlan } from 'src/models';
 import DefectReport from 'src/components/DefectReport.vue';
 import PlanPositionDialog from 'src/components/PlanPositionDialog.vue';
 import HousePlanAddTile from 'src/components/HousePlanAddTile.vue';
+import HousePlanExtensionTile from 'src/components/HousePlanExtensionTile.vue';
+import HousePlanExtensionDialog from 'src/components/HousePlanExtensionDialog.vue';
 import ConfirmActionDialog from 'src/components/ConfirmActionDialog.vue';
 import { createIconSpinner } from 'src/composables/useIconSpinner';
 import { useLocalizedField } from 'src/composables/useLocalizedField';
 import { buildGoogleMapsUrl, parseCoordinate } from 'src/composables/useMapLocation';
-import { isFloorTakenError, nextPlanFloor, planDisplayName } from 'src/composables/usePlanFloors';
+import {
+  nextPlanFloor,
+  planDisplayName,
+  sortPlanItems,
+  useHousePlanAdder,
+} from 'src/composables/usePlanFloors';
+import { planNameFor, type PlanLayout, type PlanSection } from 'src/utils/planNames';
 import { useInspectorJobEditDialog } from 'src/composables/useInspectorJobEditDialog';
 import { useContractorStore } from 'src/stores/useContractor';
 import { useInspectionStore } from 'src/stores/useInspection';
@@ -564,25 +590,36 @@ interface HousePlanItem {
   // ชื่อมาจากชั้นที่ผูกไว้; แปลนเก่าที่ยังไม่มีชั้น (floor = null) ใช้ชื่อเดิมที่เก็บไว้
   name: string;
   nameEn?: string | null;
-  floor: { floorId: number; label: string; labelEn?: string | null } | null;
+  floor: { floorId: number; label: string; labelEn?: string | null; floorOrder?: number | null } | null;
+  // MAIN = แปลนหลักของชั้น, EXTENSION = แปลนส่วนต่อเติม (ชื่ออยู่ใน sectionLabel)
+  section: PlanSection;
+  sectionLabel?: string | null;
   isUploading?: boolean;
 }
 const housePlans = ref<HousePlanItem[]>([]);
 const housePlanFileInput = ref<HTMLInputElement | null>(null);
 
 const inspectionStore = useInspectionStore();
-const newPlanFloorId = ref<number | null>(null);
-const newPlanError = ref<string | null>(null);
+const {
+  pendingPlan,
+  newPlanError,
+  extensionError,
+  showExtensionDialog,
+  extensionFloorOptions,
+  defaultExtensionFloorId,
+  takenExtensions,
+  clearErrors,
+  addPlanForFloor,
+  openExtensionDialog,
+  addExtensionPlan,
+  setUploadError,
+} = useHousePlanAdder({ plans: housePlans, floors: () => inspectionStore.floorOptions, fileInput: housePlanFileInput });
 
-// ชั้นตายตัวตามลำดับ: รูปแรก = ชั้น 1, ถัดไป = ชั้น 2 ...
+// คอนโด/อพาร์ทเม้นท์ใช้แปลนห้องชุด
+const planLayout = computed<PlanLayout>(() => jobData.value?.job?.houseType?.planLayout ?? 'FLOORS');
+
+// ชั้นตายตัวตามลำดับ: รูปแรก = ชั้น 1, ถัดไป = ชั้น 2 ... (ไม่นับส่วนต่อเติม)
 const nextFloor = computed(() => nextPlanFloor(inspectionStore.floorOptions, housePlans.value));
-
-// เรียงการ์ดตามชั้น (เติมชั้นที่ว่างกลางทางแล้วการ์ดยังอยู่ถูกที่) แปลนเก่าที่ไม่มีชั้นอยู่ท้าย
-function sortHousePlansByFloor() {
-  const orderOf = (p: HousePlanItem) =>
-    inspectionStore.floorOptions.find((o) => o.value === p.floor?.floorId)?.order ?? Number.MAX_SAFE_INTEGER;
-  housePlans.value.sort((a, b) => orderOf(a) - orderOf(b));
-}
 
 async function loadHousePlans() {
   const jobId = jobData.value?.job?.jobId;
@@ -596,17 +633,12 @@ async function loadHousePlans() {
       name: p.name,
       nameEn: p.nameEn ?? null,
       floor: p.floor ?? null,
+      section: p.section ?? 'MAIN',
+      sectionLabel: p.sectionLabel ?? null,
     }));
   } catch (error) {
     console.error('Failed to load house plans', error);
   }
-}
-
-// แตะช่อง "+" แล้วเปิดเลือกรูปทันที (ยังอยู่ในการแตะครั้งเดียวกัน เบราว์เซอร์จึงยอมเปิด)
-function addPlanForFloor(floorId: number) {
-  newPlanFloorId.value = floorId;
-  newPlanError.value = null;
-  housePlanFileInput.value?.click();
 }
 
 async function handleHousePlanFilesChange(event: Event) {
@@ -614,38 +646,51 @@ async function handleHousePlanFilesChange(event: Event) {
   const file = target.files?.[0];
   target.value = '';
   const jobId = jobData.value?.job?.jobId;
-  const floorOption = inspectionStore.floorOptions.find((o) => o.value === newPlanFloorId.value);
-  if (!file || !jobId || !floorOption) return;
-  newPlanError.value = null;
+  const pending = pendingPlan.value;
+  const floorOption = inspectionStore.floorOptions.find((o) => o.value === pending?.floorId);
+  if (!file || !jobId || !pending || !floorOption) return;
+  clearErrors();
 
-  const floor = { floorId: floorOption.value, label: floorOption.label, labelEn: null };
+  const floor = {
+    floorId: floorOption.value,
+    label: floorOption.label,
+    labelEn: null,
+    floorOrder: floorOption.order ?? null,
+  };
+  const { section, sectionLabel } = pending;
   // แก้ผ่านตัวที่อยู่ใน housePlans (reactive proxy) ไม่ใช่ object ดิบ ไม่งั้นหน้าจอไม่อัปเดต (badge "กำลังอัปโหลด" ค้าง)
   housePlans.value.push({
     url: URL.createObjectURL(file),
-    name: `แปลน${floor.label}`,
+    name: planNameFor(floor, { section, sectionLabel, layout: planLayout.value, locale: 'th-TH' }),
     floor,
+    section,
+    sectionLabel,
     isUploading: true,
   });
   const item = housePlans.value[housePlans.value.length - 1]!;
-  sortHousePlansByFloor();
+  sortPlanItems(housePlans.value, inspectionStore.floorOptions);
   try {
     const formData = new FormData();
     formData.append('file', file);
     formData.append('floorId', String(floor.floorId));
     formData.append('orderIndex', String(housePlans.value.length));
+    if (section === 'EXTENSION') {
+      formData.append('section', 'EXTENSION');
+      formData.append('sectionLabel', sectionLabel ?? '');
+    }
     const { data } = await api.post<HousePlan>(`/inspection-jobs/${jobId}/house-plans`, formData);
     item.planId = data.planId;
     item.url = getImageUrl(data.imageUrl) || item.url;
     item.name = data.name;
     item.nameEn = data.nameEn ?? null;
     item.floor = data.floor ?? floor;
-    newPlanFloorId.value = null;
+    item.section = data.section ?? section;
+    item.sectionLabel = data.sectionLabel ?? sectionLabel;
+    pendingPlan.value = null;
   } catch (error) {
     console.error('Failed to upload house plan', error);
     housePlans.value.splice(housePlans.value.indexOf(item), 1);
-    newPlanError.value = isFloorTakenError(error)
-      ? t('components.planPosition.floorTaken')
-      : t('inspector.detail.editSaveFailed');
+    setUploadError(error, section, t, t('inspector.detail.editSaveFailed'));
   } finally {
     item.isUploading = false;
   }
@@ -860,12 +905,7 @@ const openGoogleMaps = () => {
 
   const searchQueryParts = [
     job.projectName,
-    address?.houseNumber ? `${t('inspector.detail.addressHouseNo')} ${address.houseNumber}` : '',
-    address?.soi ? `${t('inspector.detail.addressRoad')}${address.soi}` : '',
-    address?.subDistrict ? `${t('inspector.detail.addressSubDistrict')}${address.subDistrict}` : '',
-    address?.district ? `${t('inspector.detail.addressDistrict')}${address.district}` : '',
-    address?.province ? `${t('inspector.detail.addressProvince')}${address.province}` : '',
-    address?.postalCode || '',
+    address ? formatThaiAddress(address, { locale: locale.value, includeHouse: true }) : '',
   ];
 
   const searchQuery = searchQueryParts.filter((part) => part).join(' ');

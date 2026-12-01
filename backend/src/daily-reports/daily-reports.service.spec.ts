@@ -215,6 +215,47 @@ describe('DailyReportsService', () => {
       );
     });
 
+    it('saves a backdated round with a past scheduled date', async () => {
+      dataSource.getRepository.mockReturnValue({
+        findOneBy: jest.fn().mockResolvedValue({ jobId: 1 }),
+      });
+      const manager = createManagerMock();
+      const roundRepo = manager.getRepository(InspectionRound);
+      roundRepo.findOne = jest.fn().mockResolvedValue(null);
+      manager.getRepository(Team).findOneBy = jest
+        .fn()
+        .mockResolvedValue({ team_Id: 7 });
+      manager.getRepository(User).find = jest.fn().mockResolvedValue([]);
+      dataSource.transaction.mockImplementation((cb: never) =>
+        (cb as (m: unknown) => unknown)(manager),
+      );
+      const past = new Date();
+      past.setDate(past.getDate() - 15);
+
+      await service.createRound(1, {
+        scheduledDate: past,
+        teamId: 7,
+        isBackdated: true,
+      } as never);
+
+      expect(roundRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({ isBackdated: true }),
+      );
+    });
+
+    it('rejects a past scheduled date when the round is not backdated', async () => {
+      dataSource.getRepository.mockReturnValue({
+        findOneBy: jest.fn().mockResolvedValue({ jobId: 1 }),
+      });
+      const past = new Date();
+      past.setDate(past.getDate() - 15);
+
+      await expect(
+        service.createRound(1, { scheduledDate: past } as never),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(dataSource.transaction).not.toHaveBeenCalled();
+    });
+
     it('notifies every inspector in the selected team with the new round id', async () => {
       dataSource.getRepository.mockReturnValue({
         findOneBy: jest

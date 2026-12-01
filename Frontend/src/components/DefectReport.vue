@@ -131,7 +131,12 @@
                 <div class="col-6">
                   <div class="text-caption text-grey-7">{{ t('reports.defect.type') }}</div>
                   <div class="text-caption text-bold">
-                    {{ pickLocalized(round.job.houseType?.name, round.job.houseType?.nameEn) }} {{ round.job.address?.floor }} {{ t('reports.defect.floorSuffix') }}
+                    {{ pickLocalized(round.job.houseType?.name, round.job.houseType?.nameEn) }}
+                    <!-- ห้องชุด: เลขชั้นคือชั้นที่ห้องอยู่ ไม่ใช่จำนวนชั้น -->
+                    <template v-if="round.job.houseType?.planLayout === 'UNIT'">
+                      {{ t('reports.defect.unitFloor', { floor: round.job.address?.floor }) }}
+                    </template>
+                    <template v-else>{{ round.job.address?.floor }} {{ t('reports.defect.floorSuffix') }}</template>
                   </div>
                 </div>
                 <div class="col-6">
@@ -163,13 +168,13 @@
                 <div class="col-6">
                   <div class="text-caption text-grey-7">{{ t('reports.defect.coordinator') }}</div>
                   <div class="text-caption text-bold">
-                    {{ round.job.createdBy?.fullName || '-' }}
+                    {{ coordinator.name }}
                   </div>
                 </div>
                 <div class="col-6">
                   <div class="text-caption text-grey-7">{{ t('reports.defect.coordinatorPhone') }}</div>
                   <div class="text-caption text-bold">
-                    {{ round.job.createdBy?.phoneNumber || '-' }}
+                    {{ coordinator.phone }}
                   </div>
                 </div>
               </div>
@@ -801,7 +806,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue';
+import { ref, computed, readonly, onMounted, onUnmounted, nextTick, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { api } from 'src/boot/axios';
 import messages from 'src/i18n';
@@ -831,8 +836,9 @@ function pickLocalized(th: string | null | undefined, en: string | null | undefi
 function localizedName(item: { name?: string | null; nameEn?: string | null } | null | undefined): string {
   return pickLocalized(item?.name, item?.nameEn);
 }
-import type { InspectionRound, Defect, InspectionSummaryItem } from 'src/models';
+import type { InspectionRound, Defect, InspectionSummaryItem, HousePlan } from 'src/models';
 import { clusterPlanPins } from 'src/utils/planPinClusters';
+import { planNameFor } from 'src/utils/planNames';
 import PoysianLogo from 'src/assets/Logos/Poysian.png';
 import LineLogo from 'src/assets/Logos/LINE.png';
 import FacebookLogo from 'src/assets/Logos/Facebook.png';
@@ -842,11 +848,14 @@ const apiUrl = import.meta.env.VITE_API_URL;
 
 import { useBranchStore } from 'src/stores/useBranch';
 import { formatLocation } from 'src/utils/location';
+import { coordinatorOf } from 'src/utils/coordinator';
 const branchStore = useBranchStore();
 // ใช้ข้อมูลสาขาที่มากับ round ก่อน — หน้า print ของ Puppeteer ไม่ได้โหลด branch store ทำให้ footer ว่าง
 const branch = computed(
   () => props.round.job.branch ?? branchStore.branches.find((b) => b.branchId === props.round.job.branch?.branchId),
 );
+
+const coordinator = computed(() => coordinatorOf(props.round.job.contractor));
 
 // เรียงตามลำดับที่ตั้งของไทย: ตำบล/แขวง → เขต/อำเภอ → จังหวัด
 const addressLocation = computed(() =>
@@ -888,8 +897,10 @@ const props = withDefaults(
     // (Admin/Customer/Inspector) ห้ามเปิดใน PrintDefectReportPage.vue เพราะ Puppeteer จะ screenshot
     // banner นี้ติดไปในตัว PDF ด้วย
     checkFreshness?: boolean;
+    // token จากลิงก์ลูกค้า/ผู้รับเหมา — ส่งไปกับ /report เพราะคนกลุ่มนี้ไม่มี Bearer (ดู RoundAccessGuard)
+    linkToken?: string | null;
   }>(),
-  { checkFreshness: false },
+  { checkFreshness: false, linkToken: null },
 );
 
 interface SummaryAnswerValue {
@@ -1094,7 +1105,19 @@ function handleWheel(e: WheelEvent) {
 }
 
 const isReportStale = ref(false);
+// URL ของ PDF ที่ backend cache ไว้ (ได้มาจาก poll freshness) — เก็บไว้ให้ปุ่มดาวน์โหลดเป็นลิงก์ตรงๆ
+// ได้ (ต้อง window.open แบบ sync ใน click handler ไม่งั้น iOS Safari บล็อก popup เพราะ gesture หลุดตอน await)
+const reportUrl = ref<string | null>(null);
+// checking = ยังไม่ได้คำตอบ, generating = ตอบว่า stale และยังไม่มีไฟล์ (backend กำลังสร้าง),
+// unavailable = เช็คเสร็จแต่ไม่มีไฟล์และไม่มีอะไรกำลังสร้าง (รอบเก่า/อนุมัติแล้วไม่มี cache/เช็คพัง) → ต้อง export ฝั่ง client
+type ReportState = 'checking' | 'generating' | 'ready' | 'unavailable';
+const reportState = ref<ReportState>('checking');
+const isGenerating = computed(() => reportState.value === 'generating');
+const canClientExport = computed(() => reportState.value === 'unavailable');
 let freshnessTimer: ReturnType<typeof setInterval> | null = null;
+// backend ตอบ stale แต่ไม่มี URL ค้างนานเกินนี้ (เช่น Puppeteer พัง) → เลิกรอ เปิดทาง export ฝั่ง client
+const GENERATING_TIMEOUT_MS = 90_000;
+let generatingSince: number | null = null;
 let resizeObserver: ResizeObserver | null = null;
 
 function onWindowResize() {
@@ -1106,17 +1129,35 @@ function onWindowResize() {
 // คนที่กดเข้ามาดูจะเห็นสรุป/PDF เก่าอยู่ เลย poll เตือนไว้กันงงว่าทำไมข้อมูลไม่ตรงกับที่เพิ่งแก้
 async function checkReportFreshness() {
   try {
-    const { data } = await api.get<{ isStale: boolean }>(
+    const { data } = await api.get<{ url: string | null; isStale: boolean }>(
       `/inspection-rounds/${props.round.roundId}/report`,
-      { params: { lang: locale.value } },
+      {
+        params: {
+          lang: locale.value,
+          ...(props.linkToken ? { token: props.linkToken } : {}),
+        },
+      },
     );
+    reportUrl.value = data.url ?? null;
+    if (reportUrl.value) {
+      reportState.value = 'ready';
+      generatingSince = null;
+    } else if (data.isStale) {
+      generatingSince ??= Date.now();
+      reportState.value =
+        Date.now() - generatingSince >= GENERATING_TIMEOUT_MS ? 'unavailable' : 'generating';
+    } else {
+      reportState.value = 'unavailable';
+      generatingSince = null;
+    }
     isReportStale.value = data.isStale;
     if (!data.isStale && freshnessTimer) {
       clearInterval(freshnessTimer);
       freshnessTimer = null;
     }
   } catch {
-    // เช็คไม่สำเร็จ ไม่โชว์ banner ผิดๆ ปล่อยผ่านเงียบๆ
+    // เช็คไม่สำเร็จ ไม่โชว์ banner ผิดๆ — แต่ถ้ายังไม่มี URL ต้องเปิดทาง export ฝั่ง client ไว้ไม่ให้ปุ่มค้าง
+    if (!reportUrl.value) reportState.value = 'unavailable';
   }
 }
 
@@ -1131,6 +1172,10 @@ function startFreshnessPolling() {
 watch(locale, () => {
   if (!props.checkFreshness) return;
   isReportStale.value = false;
+  // URL เป็นของภาษาเดิม — ล้างทิ้งจนกว่า poll ของภาษาใหม่จะตอบ ไม่งั้นปุ่มจะเปิดไฟล์ผิดภาษา
+  reportUrl.value = null;
+  reportState.value = 'checking';
+  generatingSince = null;
   startFreshnessPolling();
 });
 
@@ -1368,15 +1413,24 @@ const hasAiSummary = computed(
   () => props.round.completionPercent != null || !!aiSummaryDisplay.value,
 );
 
-// ชื่อชั้นต่อท้ายชื่อแปลน: ไม่ต้องใส่เมื่อชื่อแปลนมาจากชื่อชั้นอยู่แล้ว (แปลน{ชั้น}) เหลือไว้เฉพาะแปลนที่ตั้งชื่อเอง
+// ชื่อชั้นต่อท้ายชื่อแปลน: ไม่ต้องใส่เมื่อชื่อที่เก็บไว้ตั้งจากชั้นอยู่แล้ว (แปลน{ชั้น}, แปลนห้องชุด..., และชื่อส่วนต่อเติมต่อท้าย)
+// เหลือไว้เฉพาะแปลนเก่าที่ตั้งชื่อเอง
 function planFloorLabel(
-  plan: { name?: string | null; nameEn?: string | null; floor?: { label: string; labelEn?: string | null } | null } | null | undefined,
+  plan: Pick<HousePlan, 'name' | 'nameEn' | 'floor' | 'section' | 'sectionLabel'> | null | undefined,
 ): string | null {
   const floor = plan?.floor;
   if (!floor) return null;
-  const derivedTh = `แปลน${floor.label.trim()}`;
-  const derivedEn = floor.labelEn ? `${floor.labelEn.trim()} Plan` : null;
-  if (plan?.name === derivedTh || (derivedEn !== null && plan?.nameEn === derivedEn)) return null;
+  const derived = (['FLOORS', 'UNIT'] as const).flatMap((layout) =>
+    ['th-TH', 'en-US'].map((loc) =>
+      planNameFor(floor, {
+        section: plan.section ?? 'MAIN',
+        sectionLabel: plan.sectionLabel ?? null,
+        layout,
+        locale: loc,
+      }),
+    ),
+  );
+  if (derived.includes(plan.name) || (plan.nameEn && derived.includes(plan.nameEn))) return null;
   return pickLocalized(floor.label, floor.labelEn) || null;
 }
 
@@ -1627,21 +1681,15 @@ const generatedAtLabel = computed(() => {
   });
 });
 
-// เช็ค cache PDF ที่ backend generate ไว้ล่วงหน้าก่อนเสมอ (backend/src/reports/reports.service.ts) —
-// มีแล้วเปิดโหลดทันที ไม่ต้อง render ฝั่ง client เลย ถ้ายังไม่มี (เช่นรอบแรกที่ debounce ยังไม่ settle)
-// ค่อย fallback ไปสร้างแบบเดิมผ่าน window.print()
-async function exportPdf() {
-  try {
-    const { data } = await api.get<{ url: string | null; generatedAt: string | null }>(
-      `/inspection-rounds/${props.round.roundId}/report`,
-      { params: { lang: locale.value } },
-    );
-    if (data?.url) {
-      window.open(data.url, '_blank');
-      return;
-    }
-  } catch (err) {
-    console.error('Failed to get cached report URL:', err);
+// ใช้ PDF ที่ backend generate ไว้ล่วงหน้า (reportUrl จาก poll freshness) ถ้ามี — เปิดแบบ sync ทันที
+// ห้ามมี await ก่อน window.open เพราะ iOS Safari/PWA บล็อก popup ที่เปิดหลัง await (gesture หลุด)
+// ถ้ายังไม่มี (เช่นรอบแรกที่ debounce ยังไม่ settle) หรือเป็นโหมดกรองตามหมวด (PDF ที่ cache คือฉบับเต็ม
+// ไม่ตรงกับที่กรอง) ค่อย fallback ไปสร้างฝั่ง client ผ่าน window.print()
+// เทียบ === true เพราะถ้าหน้าไหนเผลอ @click="exportPdf" จะได้ event ส่งมาแทน boolean
+function exportPdf(forceClientSide: boolean = false) {
+  if (forceClientSide !== true && reportUrl.value) {
+    window.open(reportUrl.value, '_blank');
+    return;
   }
 
   exportPdfClientSide();
@@ -1693,10 +1741,16 @@ function exportPdfClientSide() {
 }
 
 const printPdf = () => {
-  void exportPdf();
+  exportPdf();
 };
 
-defineExpose({ exportPdf, printPdf });
+defineExpose({
+  reportUrl: readonly(reportUrl),
+  isGenerating: readonly(isGenerating),
+  canClientExport: readonly(canClientExport),
+  exportPdf,
+  printPdf,
+});
 
 // รวมคำตอบเป็น 1 แถวต่อหัวข้อ (template) — API ส่งมาเป็น 1 แถวต่อตัวเลือกที่ติ้ก + 1 แถวต่อรูปหลักฐาน
 // เรียงตาม templateId ให้ลำดับหมวด/หัวข้อตรงกับแบบฟอร์มที่ช่างกรอก ไม่ใช่ตามลำดับที่บันทึก

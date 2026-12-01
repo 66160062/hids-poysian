@@ -14,6 +14,7 @@ export default {
     subDistrict: 'แขวง/ตำบล',
     type: 'ประเภท',
     floorSuffix: 'ชั้น',
+    unitFloor: 'ชั้นที่ {floor}',
     area: 'พื้นที่',
     areaUnit: 'ตร.ม.',
     customerInfo: 'ข้อมูลลูกค้า',

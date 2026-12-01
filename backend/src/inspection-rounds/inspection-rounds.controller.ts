@@ -73,8 +73,9 @@ export class InspectionRoundsController {
 
   // เช็ค cache PDF เดิม ไม่ trigger การ generate ใดๆ ทั้งสิ้น (ยกเว้น lang=en-US ที่ยัง lazy-generate ครั้งแรก ดู ReportsService)
   // ส่ง generatedAt กลับไปด้วยให้ UI โชว์ได้ว่าไฟล์นี้ข้อมูล ณ เวลาไหน (PDF อาจล้าหลังการแก้ defect ล่าสุดได้)
+  // RoundAccessGuard รับทั้ง Bearer และ ?token= ของลูกค้า (เดิม AuthGuard ทำให้ลูกค้าโดน 401 แล้วโดน logout)
   @Get(':id/report')
-  @UseGuards(AuthGuard)
+  @UseGuards(RoundAccessGuard)
   getReport(@Param('id') id: string, @Query('lang') lang?: string) {
     const locale: ReportLocale = lang === 'en-US' ? 'en-US' : 'th-TH';
     return this.reportsService.getCachedReportUrl(+id, locale);

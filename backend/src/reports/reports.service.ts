@@ -201,6 +201,19 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
   // ส่ง generatedAt กลับไปด้วยเพื่อให้ UI โชว์ได้ว่าไฟล์นี้ render จริงเมื่อไหร่
   // isStale เทียบ hash ข้อมูลสดกับ hash ที่เซฟไว้ ให้ UI รู้ว่าของที่โชว์อยู่เก่ากว่าข้อมูลจริงหรือยัง
   // (เทียบจากข้อมูลตรงๆ แทนการเก็บ state "กำลัง generate" ในหน่วยความจำ กัน state หลุดตอน server restart)
+  // Supabase public URL รับ ?download=<ชื่อไฟล์> แล้วตอบ Content-Disposition: attachment — iOS Safari/PWA
+  // จึงโหลดไฟล์ลงเครื่องได้แทนที่จะเปิด inline แล้วบันทึกไม่ได้ ต่อเฉพาะ URL ที่ส่งให้ client (ใน DB เก็บ URL เดิม)
+  private withDownloadName(
+    url: string | null | undefined,
+    round: Pick<InspectionRound, 'jobId' | 'roundNumber'>,
+    isEn: boolean,
+  ): string | null {
+    if (!url) return null;
+    if (round.jobId == null || round.roundNumber == null) return url;
+    const filename = `report-job${round.jobId}-round${round.roundNumber}${isEn ? '-en' : ''}.pdf`;
+    return `${url}${url.includes('?') ? '&' : '?'}download=${filename}`;
+  }
+
   async getCachedReportUrl(
     roundId: number,
     locale: ReportLocale = 'th-TH',
@@ -216,7 +229,8 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
 
     const isEn = locale === 'en-US';
     const cachedHash = isEn ? round.lastPdfHashEn : round.lastPdfHash;
-    const cachedUrl = isEn ? round.lastPdfUrlEn : round.lastPdfUrl;
+    const storedUrl = isEn ? round.lastPdfUrlEn : round.lastPdfUrl;
+    const cachedUrl = this.withDownloadName(storedUrl, round, isEn);
     const generatedAt = isEn
       ? round.lastPdfGeneratedAtEn
       : round.lastPdfGeneratedAt;
@@ -545,7 +559,7 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
       }),
       this.roundRepo.findOne({
         where: { roundId },
-        relations: ['job', 'job.branch'],
+        relations: ['job', 'job.branch', 'job.contractor'],
       }),
     ]);
 
@@ -580,8 +594,22 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
         : null,
     );
 
+    // ผู้ประสานงานในรายงานคือผู้รับเหมาของงาน — แก้แล้วต้องสร้าง PDF ใหม่
+    const contractor = round?.job?.contractor;
+    const contractorPart = JSON.stringify(
+      round?.job
+        ? [
+            contractor?.fullName ?? null,
+            contractor?.companyName ?? null,
+            contractor?.phoneNumber ?? null,
+          ]
+        : null,
+    );
+
     const base = createHash('sha256')
-      .update(`${defectPart}##${summaryPart}##${branchPart}`)
+      .update(
+        `${defectPart}##${summaryPart}##${branchPart}##${contractorPart}`,
+      )
       .digest('hex');
 
     // คำแปลถูกเขียนโดยไม่เลื่อน updatedAt จึงต้องนับเข้า hash ของ PDF อังกฤษเอง

@@ -29,6 +29,13 @@ export class HousePlan {
   @Column({ type: 'int', default: 0 })
   orderIndex!: number;
 
+  // MAIN = แปลนหลักของชั้น (ได้ 1 ต่อชั้น), EXTENSION = แปลนส่วนต่อเติม (หลายแผ่นต่อชั้น แยกด้วย sectionLabel)
+  @Column({ type: 'varchar', length: 20, default: 'MAIN' })
+  section!: 'MAIN' | 'EXTENSION';
+
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  sectionLabel!: string | null;
+
   @CreateDateColumn()
   createdAt!: Date;
 

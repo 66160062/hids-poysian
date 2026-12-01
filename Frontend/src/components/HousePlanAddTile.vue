@@ -30,22 +30,30 @@
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { SelectOption } from 'src/stores/useInspection';
+import { isFirstUnitLevel, type PlanLayout } from 'src/utils/planNames';
 
 const props = defineProps<{
   // ชั้นที่จะได้ถ้าเพิ่มรูปตอนนี้ (nextPlanFloor) — null เมื่อทุกชั้นมีแปลนแล้ว
   nextFloor: SelectOption | null;
   error?: string | null;
+  // UNIT = ห้องชุด (คอนโด/อพาร์ทเม้นท์): ชั้นแรกคือ "แปลนห้องชุด" ชั้นถัดไปคือห้องดูเพล็กซ์
+  layout?: PlanLayout;
 }>();
 
 // parent ต้องเปิด input file ต่อทันที (ยังอยู่ใน user gesture เดียวกัน เบราว์เซอร์จึงยอมเปิด)
 const emit = defineEmits<{ (e: 'add', floorId: number): void }>();
 
 const { t } = useI18n();
-const title = computed(() =>
-  props.nextFloor
-    ? t('components.planPosition.addPlanForFloor', { floor: props.nextFloor.label })
-    : t('components.planPosition.allFloorsHavePlans'),
-);
+const title = computed(() => {
+  const floor = props.nextFloor;
+  if (!floor) return t('components.planPosition.allFloorsHavePlans');
+  if (props.layout === 'UNIT') {
+    return isFirstUnitLevel(floor)
+      ? t('components.planPosition.addUnitPlan')
+      : t('components.planPosition.addUnitPlanForFloor', { floor: floor.label });
+  }
+  return t('components.planPosition.addPlanForFloor', { floor: floor.label });
+});
 
 const onAdd = () => {
   if (props.nextFloor) emit('add', props.nextFloor.value);

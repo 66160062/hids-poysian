@@ -1,3 +1,4 @@
+import { assertScheduledDateAllowed } from 'src/inspection-rounds/round-date.util';
 import {
   BadRequestException,
   Injectable,
@@ -216,6 +217,11 @@ export class DailyReportsService {
       );
     }
 
+    const isBackdated = createRoundDto.isBackdated ?? false;
+    if (createRoundDto.scheduledDate) {
+      assertScheduledDateAllowed(createRoundDto.scheduledDate, isBackdated);
+    }
+
     let notifyInspectorIds: number[] = [];
 
     const savedRound = await this.dataSource.transaction(async (manager) => {
@@ -238,6 +244,7 @@ export class DailyReportsService {
         job,
         roundNumber: (latestRound?.roundNumber ?? 0) + 1,
         scheduledDate: createRoundDto.scheduledDate,
+        isBackdated,
         status: createRoundDto.status ?? 'SCHEDULED',
       });
       const savedRound = await manager

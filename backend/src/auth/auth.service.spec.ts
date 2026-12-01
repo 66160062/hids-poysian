@@ -5,6 +5,7 @@ import { JwtService } from '@nestjs/jwt';
 import {
   BadRequestException,
   ForbiddenException,
+  NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { getRepositoryToken } from '@nestjs/typeorm';
@@ -27,6 +28,14 @@ describe('AuthService', () => {
     findOneBy: jest.Mock;
     findOne: jest.Mock;
     save: jest.Mock;
+    createQueryBuilder: jest.Mock;
+  };
+  let qb: {
+    update: jest.Mock;
+    set: jest.Mock;
+    where: jest.Mock;
+    andWhere: jest.Mock;
+    execute: jest.Mock;
   };
   let assignmentsRepo: { findOne: jest.Mock };
   let teamMembersRepo: { findOne: jest.Mock };
@@ -42,7 +51,16 @@ describe('AuthService', () => {
       findOneBy: jest.fn(),
       findOne: jest.fn(),
       save: jest.fn(),
+      createQueryBuilder: jest.fn(),
     };
+    qb = {
+      update: jest.fn().mockReturnThis(),
+      set: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      execute: jest.fn().mockResolvedValue({ affected: 1 }),
+    };
+    jobsRepo.createQueryBuilder.mockReturnValue(qb);
     assignmentsRepo = { findOne: jest.fn() };
     teamMembersRepo = { findOne: jest.fn() };
     authUsersRepo = { findOne: jest.fn() };
@@ -527,6 +545,112 @@ describe('AuthService', () => {
       await expect(
         service.verifyRoundAccess(undefined, 'link-token', round),
       ).rejects.toBeInstanceOf(ForbiddenException);
+    });
+  });
+
+  describe('customer share code', () => {
+    const CODE_RE = /^[A-Za-z0-9]{10}$/;
+
+    it('creates a 10-char base62 code once and reuses it', async () => {
+      const job: { jobId: number; customerShareCode: string | null } = {
+        jobId: 5,
+        customerShareCode: null,
+      };
+      jobsRepo.findOne.mockImplementation(() => Promise.resolve(job));
+      qb.set.mockImplementation((v: { customerShareCode: string }) => {
+        job.customerShareCode = v.customerShareCode;
+        return qb;
+      });
+
+      const first = await service.getOrCreateCustomerShareCode(5);
+      const second = await service.getOrCreateCustomerShareCode(5);
+
+      expect(first).toMatch(CODE_RE);
+      expect(second).toBe(first);
+      expect(qb.execute).toHaveBeenCalledTimes(1);
+      expect(qb.andWhere).toHaveBeenCalledWith('customer_share_code IS NULL');
+    });
+
+    it('returns the stored code when a concurrent caller won the conditional update', async () => {
+      const job = { jobId: 5, customerShareCode: null };
+      jobsRepo.findOne
+        .mockResolvedValueOnce({ ...job })
+        .mockResolvedValueOnce({ ...job, customerShareCode: 'WinnerCode1' });
+      qb.execute.mockResolvedValue({ affected: 0 });
+
+      const code = await service.getOrCreateCustomerShareCode(5);
+
+      expect(code).toBe('WinnerCode1');
+      expect(qb.set).toHaveBeenCalledTimes(1);
+      const candidate = (
+        qb.set.mock.calls[0] as [{ customerShareCode: string }]
+      )[0].customerShareCode;
+      expect(code).not.toBe(candidate);
+    });
+
+    it('rotates to a different code', async () => {
+      const job = { jobId: 5, customerShareCode: 'AAAAAAAAAA' };
+      jobsRepo.findOne.mockImplementation(() => Promise.resolve(job));
+      jobsRepo.save.mockImplementation((j: typeof job) => Promise.resolve(j));
+
+      const code = await service.rotateCustomerShareCode(5);
+
+      expect(code).toMatch(CODE_RE);
+      expect(code).not.toBe('AAAAAAAAAA');
+      expect(job.customerShareCode).toBe(code);
+    });
+
+    it('throws NotFound when the job does not exist', async () => {
+      jobsRepo.findOne.mockResolvedValue(null);
+      await expect(
+        service.getOrCreateCustomerShareCode(9),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('retries on unique collision and gives up after 5 attempts', async () => {
+      const job = { jobId: 5, customerShareCode: null };
+      jobsRepo.findOne.mockResolvedValue(job);
+      qb.execute.mockRejectedValue({ code: '23505' });
+
+      await expect(
+        service.getOrCreateCustomerShareCode(5),
+      ).rejects.toBeDefined();
+      expect(qb.execute).toHaveBeenCalledTimes(5);
+    });
+
+    it('rejects malformed codes without querying', async () => {
+      await expect(
+        service.resolveCustomerShareCode('nope'),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      await expect(
+        service.resolveCustomerShareCode('abc!defghi'),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(jobsRepo.findOne).not.toHaveBeenCalled();
+    });
+
+    it('throws NotFound for an unknown well-formed code', async () => {
+      jobsRepo.findOne.mockResolvedValue(null);
+      await expect(
+        service.resolveCustomerShareCode('Ab3dE9xQ2k'),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('resolves a code to project_id and a customer token', async () => {
+      jobsRepo.findOne.mockResolvedValue({
+        jobId: 12,
+        customerShareCode: 'Ab3dE9xQ2k',
+      });
+      jwtService.signAsync.mockResolvedValue('customer-jwt');
+      jwtService.verify.mockReturnValue({ project_id: 12, role: 'customer' });
+
+      const result = await service.resolveCustomerShareCode('Ab3dE9xQ2k');
+
+      expect(result).toEqual({ project_id: 12, token: 'customer-jwt' });
+      expect(jwtService.signAsync).toHaveBeenCalledWith(
+        { project_id: 12, role: 'customer' },
+        expect.anything(),
+      );
+      expect(jwtService.verify(result.token).role).toBe('customer');
     });
   });
 });

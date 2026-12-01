@@ -76,6 +76,7 @@
     <PlanPositionDialog
       v-model="planDialog"
       :job-id="jobId"
+      :layout="planLayout"
       :selected-floor-id="form.floorId"
       :initial-plan-id="form.planId"
       :initial-x="form.planX"
@@ -448,6 +449,7 @@ import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
 import imageCompression from 'browser-image-compression';
 import PlanPositionDialog from 'src/components/PlanPositionDialog.vue';
+import type { PlanLayout } from 'src/utils/planNames';
 import { localizedName } from 'src/composables/useLocalizedField';
 
 const route = useRoute();
@@ -502,6 +504,8 @@ const form = ref<DefectForm>({
 });
 
 const jobId = ref<number | null>(null);
+// แบบแปลนของประเภทบ้าน (UNIT = ห้องชุด) ใช้ตั้งชื่อแปลนที่อัปโหลดจาก PlanPositionDialog
+const planLayout = ref<PlanLayout>('FLOORS');
 const planDialog = ref(false);
 
 const onPlanPositionSave = (data: {
@@ -517,15 +521,15 @@ const onPlanPositionSave = (data: {
 };
 
 const fetchJobInfo = async () => {
-  if (route.query.jobId) {
-    jobId.value = Number(route.query.jobId);
-    return;
-  }
+  // ถ้ามี jobId ใน query ใช้ได้ทันที ส่วนรอบ (cache ใน store) ยังโหลดต่อเพื่อรู้แบบแปลนของประเภทบ้าน
+  if (route.query.jobId) jobId.value = Number(route.query.jobId);
+  if (!roundId) return;
   try {
     const round = await inspectionStore.getRound(roundId);
-    if (round?.job?.jobId) {
+    if (round?.job?.jobId && !jobId.value) {
       jobId.value = round.job.jobId;
     }
+    planLayout.value = round?.job?.houseType?.planLayout ?? 'FLOORS';
   } catch (err) {
     console.error('Failed to fetch job info for round', err);
   }

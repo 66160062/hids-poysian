@@ -372,10 +372,11 @@ import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
 import { api } from 'src/boot/axios';
 import IconBounceSpinner from 'src/components/IconBounceSpinner.vue';
-import { isFloorTakenError, nextPlanFloor, planDisplayName } from 'src/composables/usePlanFloors';
+import { isFloorTakenError, isMainPlan, nextPlanFloor, planDisplayName } from 'src/composables/usePlanFloors';
 import { useInspectionStore } from 'src/stores/useInspection';
 import type { HousePlan } from 'src/models';
 import { thumbUrl } from 'src/utils/thumb';
+import { planNameFor, type PlanLayout } from 'src/utils/planNames';
 
 const props = withDefaults(
   defineProps<{
@@ -387,9 +388,12 @@ const props = withDefaults(
     initialY?: number | null;
     initialZone?: string | null;
     readonly?: boolean;
+    // แบบแปลนของประเภทบ้าน (UNIT = ห้องชุด) ใช้ตั้งชื่อแปลนที่รออัปโหลด ผู้เรียกที่ไม่รู้ให้เป็น FLOORS
+    layout?: PlanLayout;
   }>(),
   {
     readonly: false,
+    layout: 'FLOORS',
   },
 );
 
@@ -407,7 +411,7 @@ const emit = defineEmits<{
 }>();
 
 const $q = useQuasar();
-const { t } = useI18n();
+const { t, locale } = useI18n();
 
 // ── State ─────────────────────────────────────────────────────
 const isLoadingPlans = ref(false);
@@ -462,9 +466,12 @@ const assignPendingFloors = () => {
   }
 };
 
+// ชื่อเดียวกับที่ backend จะตั้งให้ (แปลนหลักเท่านั้น, งานห้องชุดได้ "แปลนห้องชุด")
 const pendingPlanName = (item: PendingPlan) => {
   const floor = inspectionStore.floorOptions.find((o) => o.value === item.floorId);
-  return floor ? t('components.planPosition.planNameForFloor', { floor: floor.label }) : t('components.planPosition.allFloorsHavePlans');
+  return floor
+    ? planNameFor({ label: floor.label }, { section: 'MAIN', layout: props.layout, locale: locale.value })
+    : t('components.planPosition.allFloorsHavePlans');
 };
 const imageRef = ref<HTMLImageElement | null>(null);
 const cameraInput = ref<HTMLInputElement | null>(null);
@@ -673,9 +680,9 @@ const fetchPlans = async () => {
         const found = plans.value.find((p) => p.planId === props.initialPlanId);
         activePlan.value = found ?? firstPlan;
       } else if (props.selectedFloorId) {
-        const matchingFloorPlan = plans.value.find(
-          (p) => p.floor?.floorId === props.selectedFloorId,
-        );
+        // แปลนหลักของชั้นนั้นก่อน (ส่วนต่อเติมของชั้นเดียวกันสลับเลือกเองจากภาพย่อ)
+        const onFloor = plans.value.filter((p) => p.floor?.floorId === props.selectedFloorId);
+        const matchingFloorPlan = onFloor.find((p) => isMainPlan(p)) ?? onFloor[0];
         activePlan.value = matchingFloorPlan ?? firstPlan;
       } else {
         activePlan.value = firstPlan;

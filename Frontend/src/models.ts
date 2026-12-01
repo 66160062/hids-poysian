@@ -29,6 +29,7 @@ export interface User {
 export interface InspectionRound {
   roundId: number;
   scheduledDate: string;
+  isBackdated?: boolean;
   status: string;
   roundNumber: string;
   inspectedAt?: string | null;
@@ -49,7 +50,7 @@ export interface InspectionRound {
     locationCoordinate?: string | null;
     inspectionType: string;
     branch?: { branchId: number; branchName: string; phoneNumber: string; mailAddress: string;  facebook: string; line: string; logoUrl: string | null } | null;
-    houseType: { name: string; nameEn?: string | null };
+    houseType: { name: string; nameEn?: string | null; planLayout?: 'FLOORS' | 'UNIT' };
     customer: { fullName: string; phoneNumber: string; phoneNumber2: string; phoneNumber3: string; email: string; email2: string; email3: string; };
     contractor?: {
       contractorId: number;
@@ -98,7 +99,10 @@ export interface HousePlan {
   nameEn?: string | null;
   imageUrl: string;
   orderIndex: number;
-  floor?: { floorId: number; label: string; labelEn?: string | null } | null;
+  // MAIN = แปลนหลักของชั้น (ชั้นละแผ่น), EXTENSION = แปลนส่วนต่อเติม (ชั้นละหลายแผ่น ชื่อไม่ซ้ำกัน)
+  section?: 'MAIN' | 'EXTENSION';
+  sectionLabel?: string | null;
+  floor?: { floorId: number; label: string; labelEn?: string | null; floorOrder?: number | null } | null;
   createdAt?: string;
   updatedAt?: string;
 }

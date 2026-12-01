@@ -119,7 +119,7 @@ const toFloorOptions = (rows: FloorRow[]): SelectOption[] => {
 export interface RoundSummary {
   roundId: number;
   status?: string;
-  job?: { jobId?: number };
+  job?: { jobId?: number; houseType?: { planLayout?: 'FLOORS' | 'UNIT' } | null };
 }
 
 // สถานะรอบอาจถูกเปลี่ยนจากอีกเครื่อง (เช่นแอดมินอนุมัติ) จึงเก็บไว้แค่ช่วงสั้นๆ

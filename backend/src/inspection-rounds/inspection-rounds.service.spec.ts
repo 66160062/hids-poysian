@@ -201,13 +201,32 @@ describe('InspectionRoundsService', () => {
   });
 
   describe('update', () => {
-    it('rejects a scheduled date in the past', async () => {
+    it('rejects a scheduled date in the past for a regular round', async () => {
       const yesterday = new Date();
-      yesterday.setDate(yesterday.getDate() - 1);
+      yesterday.setDate(yesterday.getDate() - 2);
+      roundsRepo.findOneByOrFail.mockResolvedValue({
+        roundId: 1,
+        isBackdated: false,
+      });
 
       await expect(
         service.update(1, { scheduledDate: yesterday.toISOString() } as never),
       ).rejects.toBeInstanceOf(BadRequestException);
+      expect(roundsRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('allows a scheduled date in the past for a backdated round', async () => {
+      const past = new Date();
+      past.setDate(past.getDate() - 15);
+      roundsRepo.findOneByOrFail.mockResolvedValue({
+        roundId: 1,
+        isBackdated: true,
+      });
+      roundsRepo.save.mockImplementation((value) => value);
+
+      await expect(
+        service.update(1, { scheduledDate: past.toISOString() } as never),
+      ).resolves.toMatchObject({ roundId: 1, isBackdated: true });
     });
 
     it('merges the dto onto the loaded round before saving', async () => {

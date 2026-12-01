@@ -14,7 +14,7 @@ import puppeteer from 'puppeteer';
 import { createHash } from 'crypto';
 
 // สูตรเดียวกับ computeDataHash ตอนไม่มีทั้ง defect และแบบสรุปการตรวจ
-const EMPTY_DATA_HASH = createHash('sha256').update('##[]##null').digest('hex');
+const EMPTY_DATA_HASH = createHash('sha256').update('##[]##null##null').digest('hex');
 
 // อ้างตัว mock ไว้ครั้งเดียว แทนการแตะ puppeteer.launch ตรงๆ ทุกจุด (ติด unbound-method)
 // puppeteer ถูก mock ทั้งโมดูล (Backend/__mocks__/puppeteer.js) launch จึงเป็น jest.fn ธรรมดา
@@ -151,6 +151,43 @@ describe('ReportsService', () => {
       });
     });
 
+    // iOS Safari เปิด PDF inline แล้วไม่มีทางบันทึก — Supabase รับ ?download=<ชื่อ> เพื่อตั้ง Content-Disposition: attachment
+    it.each([
+      ['th-TH', 'report-job7-round2.pdf', 'lastPdfUrl'],
+      ['en-US', 'report-job7-round2-en.pdf', 'lastPdfUrlEn'],
+    ] as const)(
+      'appends ?download=<filename> to the returned %s url',
+      async (locale, filename, urlColumn) => {
+        roundRepo.findOneBy.mockResolvedValue({
+          jobId: 7,
+          roundNumber: 2,
+          status: 'APPROVED',
+          [urlColumn]: 'https://example.com/reports/cached.pdf',
+        });
+
+        const result = await service.getCachedReportUrl(1, locale);
+
+        expect(result.url).toBe(
+          `https://example.com/reports/cached.pdf?download=${filename}`,
+        );
+      },
+    );
+
+    it('appends the download param with & when the stored url already has a query string', async () => {
+      roundRepo.findOneBy.mockResolvedValue({
+        jobId: 7,
+        roundNumber: 2,
+        status: 'APPROVED',
+        lastPdfUrl: 'https://example.com/reports/cached.pdf?v=1',
+      });
+
+      const result = await service.getCachedReportUrl(1);
+
+      expect(result.url).toBe(
+        'https://example.com/reports/cached.pdf?v=1&download=report-job7-round2.pdf',
+      );
+    });
+
     it('returns the cached pdf url and isStale=false when the data has not changed, without touching Puppeteer', async () => {
       const generatedAt = new Date('2026-01-01T00:00:00Z');
       roundRepo.findOneBy.mockResolvedValue({
@@ -259,6 +296,49 @@ describe('ReportsService', () => {
       expect(regenerateSpy).toHaveBeenCalledWith(1, 'th-TH');
     });
 
+    it.each(['fullName', 'companyName', 'phoneNumber'])(
+      'changes data hash when contractor %s changes',
+      async (field) => {
+        const contractor = {
+          fullName: 'สมชาย',
+          companyName: 'บจ.ก่อสร้าง',
+          phoneNumber: '0812345678',
+        };
+        roundRepo.findOne.mockResolvedValue({
+          job: { branchId: 1, branch: null, contractor },
+        });
+        const page = createMockPage();
+        launchMock.mockResolvedValue(createMockBrowser(page));
+        roundRepo.findOneBy.mockResolvedValue({ roundId: 1 });
+        roundRepo.findOneByOrFail.mockResolvedValue({ roundId: 1 });
+
+        regenerateSpy.mockRestore();
+        await service.regenerateIfChanged(1);
+        regenerateSpy = jest
+          .spyOn(service, 'regenerateIfChanged')
+          .mockResolvedValue(null);
+        const [[saved]] = roundRepo.save.mock.calls as [
+          [Partial<InspectionRound>],
+        ];
+        roundRepo.findOneBy.mockResolvedValue(saved);
+        await expect(service.getCachedReportUrl(1)).resolves.toMatchObject({
+          isStale: false,
+        });
+
+        roundRepo.findOne.mockResolvedValue({
+          job: {
+            branchId: 1,
+            branch: null,
+            contractor: { ...contractor, [field]: 'updated-value' },
+          },
+        });
+        await expect(service.getCachedReportUrl(1)).resolves.toMatchObject({
+          isStale: true,
+        });
+        expect(regenerateSpy).toHaveBeenCalledWith(1, 'th-TH');
+      },
+    );
+
     it('reads the english cache columns and never blocks on a render', async () => {
       const generatedAtEn = new Date('2026-02-02T00:00:00Z');
       roundRepo.findOneBy.mockResolvedValue({
@@ -283,7 +363,7 @@ describe('ReportsService', () => {
     it('marks only the English pdf stale when a note translation lands', async () => {
       const updatedAt = new Date('2026-01-01T00:00:00Z');
       const baseHash = createHash('sha256')
-        .update(`1:${updatedAt.getTime()}##[]##null`)
+        .update(`1:${updatedAt.getTime()}##[]##null##null`)
         .digest('hex');
       defectRepo.find.mockResolvedValue([
         { defectId: 1, updatedAt, descriptionEn: 'Wall crack' },

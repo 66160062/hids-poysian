@@ -245,12 +245,91 @@
                 :label="t('adminJobs.inspection.copyLink')"
                 no-caps
                 class="share-copy-btn"
-                :loading="isCopyingCustomer"
-                @click="copyShareLink('customer')"
+                :disable="!customerShareUrl"
+                @click="copyCustomerText('link', customerShareUrl)"
               />
             </div>
-            <div v-if="customerLinkExpiresAt" class="text-caption text-grey-5 q-mt-xs">
-              {{ t('adminJobs.inspection.customerLinkExpiryNote') }}
+            <div class="row items-center q-mt-xs">
+              <div v-if="shareCodeError" class="text-caption text-negative">
+                {{ shareCodeError }}
+              </div>
+              <div v-else class="text-caption text-grey-5">
+                {{ t('adminJobs.inspection.customerShortLinkNote') }}
+              </div>
+              <span
+                v-if="copyFeedback?.key === 'link'"
+                class="text-caption q-ml-sm"
+                :class="copyFeedback.ok ? 'text-positive' : 'text-negative'"
+                role="status"
+              >
+                {{
+                  copyFeedback.ok
+                    ? t('adminJobs.inspection.copiedInline')
+                    : t('adminJobs.inspection.copyFailedInline')
+                }}
+              </span>
+            </div>
+
+            <div class="text-caption text-grey-7 q-mt-md q-mb-xs">
+              {{ t('adminJobs.inspection.shareMessageLabel') }}
+            </div>
+            <q-input
+              :model-value="customerShareMessage"
+              type="textarea"
+              readonly
+              outlined
+              autogrow
+              bg-color="white"
+              class="share-link-input share-message-preview"
+            />
+            <div class="row items-center q-mt-sm q-gutter-sm">
+              <q-btn
+                unelevated
+                color="primary"
+                icon="content_copy"
+                :label="t('adminJobs.inspection.copyMessage')"
+                no-caps
+                class="share-copy-btn"
+                :disable="!customerShareUrl"
+                @click="copyCustomerText('message', customerShareMessage)"
+              />
+              <q-btn
+                unelevated
+                color="positive"
+                icon="send"
+                :label="t('adminJobs.inspection.sendViaLine')"
+                no-caps
+                class="share-copy-btn"
+                type="a"
+                :href="lineShareHref"
+                target="_blank"
+                rel="noopener noreferrer"
+                :disable="!customerShareUrl"
+              />
+              <q-btn
+                flat
+                dense
+                color="negative"
+                icon="autorenew"
+                :label="t('adminJobs.inspection.rotateLink')"
+                no-caps
+                class="revoke-link-btn"
+                :loading="isRotatingCustomer"
+                :disable="!customerShareUrl"
+                @click="confirmRotateCustomerLink"
+              />
+              <span
+                v-if="copyFeedback?.key === 'message'"
+                class="text-caption"
+                :class="copyFeedback.ok ? 'text-positive' : 'text-negative'"
+                role="status"
+              >
+                {{
+                  copyFeedback.ok
+                    ? t('adminJobs.inspection.copiedInline')
+                    : t('adminJobs.inspection.copyFailedInline')
+                }}
+              </span>
             </div>
           </div>
 
@@ -414,6 +493,13 @@
                 </div>
                 <div class="text-grey-7 q-mt-xs" style="font-size: 11px">
                   {{ t('adminJobs.inspection.datePrefix') }} {{ round.date }}
+                  <q-badge
+                    v-if="round.isBackdated"
+                    outline
+                    color="grey-7"
+                    :label="t('adminJobs.inspection.backdatedBadge')"
+                    class="q-ml-xs"
+                  />
                 </div>
                 <div
                   v-if="round.inspectors && round.inspectors.length"
@@ -555,6 +641,16 @@
             <div class="text-caption text-grey-7 text-weight-bold q-mb-xs field-label">
               {{ t('adminJobs.inspection.scheduledDateLabel') }}
             </div>
+            <q-checkbox
+              v-model="isBackdated"
+              dense
+              :label="t('adminJobs.inspection.backdatedLabel')"
+              data-testid="round-backdated-checkbox"
+              @update:model-value="onBackdatedToggle"
+            />
+            <div class="text-caption text-grey-7 q-mb-sm">
+              {{ t('adminJobs.inspection.backdatedHint') }}
+            </div>
             <q-input
               borderless
               dense
@@ -580,6 +676,9 @@
                 />
               </q-popup-proxy>
             </q-input>
+            <div v-if="roundDateError" class="text-caption text-negative q-mt-xs">
+              {{ roundDateError }}
+            </div>
           </div>
 
           <!-- Time Field -->
@@ -724,7 +823,13 @@
             color="primary"
             icon="download"
             :label="t('adminJobs.inspection.downloadPdf')"
-            @click="pdfReportRef?.exportPdf()"
+            :type="pdfReportRef?.reportUrl ? 'a' : 'button'"
+            :href="pdfReportRef?.reportUrl ?? undefined"
+            target="_blank"
+            rel="noopener"
+            :disable="!pdfReportRef?.reportUrl && !pdfReportRef?.canClientExport"
+            :loading="pdfReportRef?.isGenerating"
+            @click="!pdfReportRef?.reportUrl && pdfReportRef?.exportPdf(true)"
           />
         </q-toolbar>
 
@@ -749,6 +854,9 @@ import { cacheKey, peekCache, setCache } from 'src/utils/responseCache';
 import { useRoute, useRouter } from 'vue-router';
 import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
+import { formatThaiAddress } from 'src/utils/thaiAddress';
+import { coordinatorOf } from 'src/utils/coordinator';
+import { buildCustomerShareMessage } from 'src/utils/shareMessage';
 import { api } from 'src/boot/axios';
 import { useUserStore } from '../stores/useUser';
 import { useTeamStore } from '../stores/useTeam';
@@ -832,6 +940,7 @@ interface RoundApiResponse {
   roundId: number;
   roundNumber: number;
   scheduledDate: string;
+  isBackdated?: boolean;
   status: string;
   teamMember?: {
     inspector?: { fullName?: string };
@@ -849,6 +958,7 @@ interface RoundView {
   id: number;
   roundNumber: number;
   date: string;
+  isBackdated: boolean;
   status: string;
   statusKey: string;
   inspectors?: string[];
@@ -944,8 +1054,12 @@ const isGeneratingPdf = ref(false);
 const pdfRound = ref<InspectionRound | null>(null);
 
 const customerShareUrl = ref('');
+const shareCodeError = ref('');
+const isRotatingCustomer = ref(false);
+// ผลการคัดลอกแสดงข้างปุ่มแทน toast (toast ปิดทั้งแอป)
+const copyFeedback = ref<{ key: 'link' | 'message'; ok: boolean } | null>(null);
+let copyFeedbackTimer: ReturnType<typeof setTimeout> | undefined;
 const contractorShareUrl = ref('');
-const customerLinkExpiresAt = ref<number | null>(null);
 const contractorShareEnabled = ref(false);
 // ลิงก์ผู้รับเหมาออกได้เมื่อมีผู้รับเหมาของงานแล้วเท่านั้น (backend บังคับด้วย)
 const hasContractor = ref(false);
@@ -956,7 +1070,6 @@ watch(
   },
   { immediate: true },
 );
-const isCopyingCustomer = ref(false);
 const isCopyingContractor = ref(false);
 const isRevokingContractor = ref(false);
 
@@ -983,19 +1096,111 @@ async function fetchContractorShareStatus() {
     data.contractor_share_enabled && data.token ? buildShareUrl('contractor', data.token) : '';
 }
 
+function cleanShareField(value: string | null | undefined) {
+  const v = value?.trim();
+  return v && v !== '-' ? v : '';
+}
+
+const customerShareMessage = computed(() =>
+  buildCustomerShareMessage({
+    customerName: cleanShareField(jobData.value?.customer?.fullName),
+    projectName: cleanShareField(jobData.value?.projectName),
+    roundNumber: inspectionRounds.value.at(-1)?.roundNumber ?? null,
+    url: customerShareUrl.value,
+  }),
+);
+
+const lineShareHref = computed(
+  () => `https://line.me/R/share?text=${encodeURIComponent(customerShareMessage.value)}`,
+);
+
+async function requestCustomerShareCode(rotate: boolean) {
+  const { data } = await api.post<{ code: string }>(`/auth/share-code/${jobId.value}`, { rotate });
+  customerShareUrl.value = `${window.location.origin.replace(/\/$/, '')}/#/s/${data.code}`;
+  shareCodeError.value = '';
+}
+
 async function loadShareLinks() {
   try {
-    const customerLink = await fetchShareLink('customer');
-    customerShareUrl.value = buildShareUrl('customer', customerLink.token);
-    customerLinkExpiresAt.value = customerLink.expires_at;
+    await requestCustomerShareCode(false);
+  } catch (error) {
+    console.error('Failed to load customer share code:', error);
+    shareCodeError.value = t('adminJobs.inspection.shareCodeFailed');
+  }
+  try {
     await fetchContractorShareStatus();
   } catch (error) {
     console.error('Failed to load share links:', error);
   }
 }
 
+function legacyCopy(text: string): boolean {
+  const el = document.createElement('textarea');
+  el.value = text;
+  el.setAttribute('readonly', '');
+  el.style.position = 'fixed';
+  el.style.top = '0';
+  el.style.opacity = '0';
+  document.body.appendChild(el);
+  el.select();
+  el.setSelectionRange(0, text.length);
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch {
+    ok = false;
+  }
+  document.body.removeChild(el);
+  return ok;
+}
+
+function showCopyFeedback(key: 'link' | 'message', ok: boolean) {
+  copyFeedback.value = { key, ok };
+  clearTimeout(copyFeedbackTimer);
+  copyFeedbackTimer = setTimeout(() => {
+    copyFeedback.value = null;
+  }, 2000);
+}
+
+// เรียก clipboard ทันทีใน click handler (ห้ามมี await ก่อนหน้า ไม่งั้น iOS ตัด user gesture)
+function copyCustomerText(key: 'link' | 'message', text: string) {
+  if (!text) return;
+  if (navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(text).then(
+      () => showCopyFeedback(key, true),
+      () => showCopyFeedback(key, legacyCopy(text)),
+    );
+    return;
+  }
+  showCopyFeedback(key, legacyCopy(text));
+}
+
+function confirmRotateCustomerLink() {
+  $q.dialog({
+    title: t('adminJobs.inspection.rotateLinkTitle'),
+    message: t('adminJobs.inspection.rotateLinkMessage'),
+    ok: { label: t('adminJobs.inspection.rotateLink'), color: 'negative' },
+    cancel: { label: t('adminJobs.inspection.cancel'), flat: true, color: 'grey-7' },
+    persistent: true,
+  }).onOk(() => {
+    void rotateCustomerLink();
+  });
+}
+
+async function rotateCustomerLink() {
+  isRotatingCustomer.value = true;
+  try {
+    await requestCustomerShareCode(true);
+  } catch (error) {
+    console.error('Failed to rotate customer share code:', error);
+    shareCodeError.value = t('adminJobs.inspection.shareCodeFailed');
+  } finally {
+    isRotatingCustomer.value = false;
+  }
+}
+
 async function copyShareLink(role: ShareLinkRole) {
-  if (role === 'contractor' && !hasContractor.value) {
+  if (!hasContractor.value) {
     $q.notify({
       message: t('adminJobs.inspection.contractorRequiredForLink'),
       color: 'warning',
@@ -1005,28 +1210,19 @@ async function copyShareLink(role: ShareLinkRole) {
     return;
   }
 
-  const loadingRef = role === 'customer' ? isCopyingCustomer : isCopyingContractor;
-  loadingRef.value = true;
+  isCopyingContractor.value = true;
 
   try {
     const link = await fetchShareLink(role);
     const url = buildShareUrl(role, link.token);
 
-    if (role === 'customer') {
-      customerShareUrl.value = url;
-      customerLinkExpiresAt.value = link.expires_at;
-    } else {
-      contractorShareUrl.value = url;
-      contractorShareEnabled.value = link.contractor_share_enabled ?? true;
-    }
+    contractorShareUrl.value = url;
+    contractorShareEnabled.value = link.contractor_share_enabled ?? true;
 
     await navigator.clipboard.writeText(url);
 
     $q.notify({
-      message:
-        role === 'customer'
-          ? t('adminJobs.inspection.copyLinkCustomerSuccess')
-          : t('adminJobs.inspection.copyLinkContractorSuccess'),
+      message: t('adminJobs.inspection.copyLinkContractorSuccess'),
       color: 'positive',
       icon: 'content_copy',
       position: 'top',
@@ -1040,7 +1236,7 @@ async function copyShareLink(role: ShareLinkRole) {
       position: 'top',
     });
   } finally {
-    loadingRef.value = false;
+    isCopyingContractor.value = false;
   }
 }
 
@@ -1131,6 +1327,7 @@ const mapRoundToView = (round: RoundApiResponse) => {
     id: round.roundId,
     roundNumber: round.roundNumber,
     date: formatRoundDate(round.scheduledDate),
+    isBackdated: round.isBackdated ?? false,
     status: roundStatusCode(round.status),
     statusKey: round.status,
     inspectors,
@@ -1297,10 +1494,8 @@ const job = computed(() => {
     if (addr.houseNumber) parts.push(t('common.address.houseNumber', { value: addr.houseNumber }));
     if (addr.floor && addr.floor !== '-' && addr.floor !== '') parts.push(t('common.address.floor', { value: addr.floor }));
     if (addr.soi && addr.soi !== '-' && addr.soi !== '') parts.push(t('common.address.soi', { value: addr.soi }));
-    if (addr.subDistrict) parts.push(t('common.address.subDistrict', { value: addr.subDistrict }));
-    if (addr.district) parts.push(t('common.address.district', { value: addr.district }));
-    if (addr.province) parts.push(t('common.address.province', { value: addr.province }));
-    if (addr.postalCode) parts.push(`${addr.postalCode}`);
+    const regionText = formatThaiAddress(addr, { locale: locale.value, includeSoi: false });
+    if (regionText) parts.push(regionText);
 
     return parts.length > 0 ? parts.join(' ') : '-';
   };
@@ -1324,8 +1519,8 @@ const job = computed(() => {
     customerEmail: data.customer?.email || '-',
     customerEmail2: data.customer?.email2 || '-',
     customerEmail3: data.customer?.email3 || '-',
-    coordName: data.contractor?.fullName || data.contractor?.companyName || '-',
-    coordPhone: data.contractor?.phoneNumber || '-',
+    coordName: coordinatorOf(data.contractor).name,
+    coordPhone: coordinatorOf(data.contractor).phone,
     coordEmail: data.contractor?.email || '-',
     coordLine: data.contractor?.companyName || '-',
     housePlanImage: housePlans.value[0] ? getImageUrl(housePlans.value[0].imageUrl) : null,
@@ -1416,11 +1611,7 @@ const openGoogleMaps = () => {
     projectName,
     addr?.houseNumber ? `เลขที่ ${addr.houseNumber}` : '',
     addr?.floor && addr.floor !== '-' ? `ชั้น ${addr.floor}` : '',
-    addr?.soi && addr.soi !== '-' ? `ซอย ${addr.soi}` : '',
-    addr?.subDistrict ? `ต.${addr.subDistrict}` : '',
-    addr?.district ? `อ.${addr.district}` : '',
-    addr?.province ? `จ.${addr.province}` : '',
-    addr?.postalCode || '',
+    addr ? formatThaiAddress(addr, { locale: locale.value, includeSoi: false }) : '',
   ];
 
   const searchQuery = addressParts.filter(Boolean).join(' ');
@@ -1517,13 +1708,28 @@ const scheduledDate = ref('');
 const showDatePicker = ref(false);
 const timeInput = ref('09:00:00');
 
-const dateOptions = (dateStr: string) => {
+const isBackdated = ref(false);
+const roundDateError = ref('');
+
+const todayDateString = (sep: '/' | '-') => {
   const today = new Date();
   const year = today.getFullYear();
   const month = String(today.getMonth() + 1).padStart(2, '0');
   const day = String(today.getDate()).padStart(2, '0');
-  const todayStr = `${year}/${month}/${day}`;
-  return dateStr >= todayStr;
+  return [year, month, day].join(sep);
+};
+
+const dateOptions = (dateStr: string) => {
+  const todayStr = todayDateString('/');
+  return isBackdated.value ? dateStr <= todayStr : dateStr >= todayStr;
+};
+
+// ล้างวันที่ที่เลือกไว้ ถ้าหลังสลับ checkbox แล้วใช้ไม่ได้
+const onBackdatedToggle = () => {
+  roundDateError.value = '';
+  if (scheduledDate.value && !dateOptions(scheduledDate.value.replace(/-/g, '/'))) {
+    scheduledDate.value = '';
+  }
 };
 const assignmentMode = ref<'team' | 'individual'>('team');
 const selectedTeam = ref<number | null>(null);
@@ -1608,6 +1814,8 @@ const onCreateRound = () => {
 
 const openCreateRoundDialog = () => {
   scheduledDate.value = '';
+  isBackdated.value = false;
+  roundDateError.value = '';
   timeInput.value = '09:00:00';
   selectedInspectors.value = [];
 
@@ -1630,6 +1838,15 @@ const openCreateRoundDialog = () => {
   }
 
   showCreateRoundDialog.value = true;
+};
+
+// 400 จาก backend (วันที่ไม่ตรงกับโหมดย้อนหลัง) แสดงใต้ช่องวันที่
+const extractRoundDateError = (error: unknown): string => {
+  const res = (error as { response?: { status?: number; data?: { message?: string | string[] } } })
+    .response;
+  if (res?.status !== 400) return '';
+  const message = res.data?.message;
+  return (Array.isArray(message) ? message[0] : message) ?? '';
 };
 
 const submitCreateRound = async () => {
@@ -1667,11 +1884,13 @@ const submitCreateRound = async () => {
     return;
   }
 
+  roundDateError.value = '';
   isSubmittingRound.value = true;
   try {
     // 1. สร้างรอบการตรวจ โดยอิงจากโหมด
     interface RoundPayload {
       scheduledDate: string;
+      isBackdated: boolean;
       status: string;
       teamId?: number;
       inspectorId?: number;
@@ -1681,6 +1900,7 @@ const submitCreateRound = async () => {
       scheduledDate: timeInput.value
         ? `${scheduledDate.value} ${timeInput.value}`
         : scheduledDate.value,
+      isBackdated: isBackdated.value,
       status: 'SCHEDULED',
     };
 
@@ -1736,6 +1956,11 @@ const submitCreateRound = async () => {
     showCreateRoundDialog.value = false;
   } catch (error) {
     console.error('Failed to create round:', error);
+    const dateMessage = extractRoundDateError(error);
+    if (dateMessage) {
+      roundDateError.value = dateMessage;
+      return;
+    }
     $q.notify({
       message: t('adminJobs.inspection.createRoundFailed'),
       color: 'negative',
@@ -1987,6 +2212,12 @@ const submitCreateRound = async () => {
 
 .share-link-row {
   gap: 10px;
+}
+
+.share-message-preview :deep(textarea) {
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
 }
 
 .share-copy-btn {

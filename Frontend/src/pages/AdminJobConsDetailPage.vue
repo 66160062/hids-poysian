@@ -477,6 +477,8 @@ import { cacheKey, peekCache, setCache } from 'src/utils/responseCache';
 import { useRoute, useRouter } from 'vue-router';
 import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
+import { formatThaiAddress } from 'src/utils/thaiAddress';
+import { coordinatorOf } from 'src/utils/coordinator';
 import { api } from 'src/boot/axios';
 import { useUserStore } from '../stores/useUser';
 import { useTeamStore } from '../stores/useTeam';
@@ -813,10 +815,8 @@ const job = computed(() => {
     if (addr.houseNumber) parts.push(t('common.address.houseNumber', { value: addr.houseNumber }));
     if (addr.floor && addr.floor !== '-' && addr.floor !== '') parts.push(t('common.address.floor', { value: addr.floor }));
     if (addr.soi && addr.soi !== '-' && addr.soi !== '') parts.push(t('common.address.soi', { value: addr.soi }));
-    if (addr.subDistrict) parts.push(t('common.address.subDistrict', { value: addr.subDistrict }));
-    if (addr.district) parts.push(t('common.address.district', { value: addr.district }));
-    if (addr.province) parts.push(t('common.address.province', { value: addr.province }));
-    if (addr.postalCode) parts.push(`${addr.postalCode}`);
+    const regionText = formatThaiAddress(addr, { locale: locale.value, includeSoi: false });
+    if (regionText) parts.push(regionText);
 
     return parts.length > 0 ? parts.join(' ') : '-';
   };
@@ -837,8 +837,8 @@ const job = computed(() => {
     customerEmail: data.customer?.email || '-',
     customerEmail2: data.customer?.email2 || '',
     customerEmail3: data.customer?.email3 || '',
-    coordName: data.contractor?.fullName || data.contractor?.companyName || '-',
-    coordPhone: data.contractor?.phoneNumber || '-',
+    coordName: coordinatorOf(data.contractor).name,
+    coordPhone: coordinatorOf(data.contractor).phone,
     coordEmail: data.contractor?.email || '-',
     coordLine: data.contractor?.companyName || '-',
     housePlanImage: housePlans.value[0] ? getImageUrl(housePlans.value[0].imageUrl) : null,
@@ -882,11 +882,7 @@ const openGoogleMaps = () => {
     projectName,
     addr?.houseNumber ? `เลขที่ ${addr.houseNumber}` : '',
     addr?.floor && addr.floor !== '-' ? `ชั้น ${addr.floor}` : '',
-    addr?.soi && addr.soi !== '-' ? `ซอย ${addr.soi}` : '',
-    addr?.subDistrict ? `ต.${addr.subDistrict}` : '',
-    addr?.district ? `อ.${addr.district}` : '',
-    addr?.province ? `จ.${addr.province}` : '',
-    addr?.postalCode || '',
+    addr ? formatThaiAddress(addr, { locale: locale.value, includeSoi: false }) : '',
   ];
 
   const searchQuery = addressParts.filter(Boolean).join(' ');
