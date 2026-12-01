@@ -1,6 +1,7 @@
 import { ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
+import { formatFloorLabel } from 'src/utils/floorLabel';
 import { storeToRefs } from 'pinia';
 import imageCompression from 'browser-image-compression';
 import { useContractorRepair } from 'src/stores/useContractormain';
@@ -46,7 +47,7 @@ interface DefectDetailResponse {
   severity?: string;
   room?: { roomId: number; roomName: string };
   subRoom?: { subRoomId: number; roomName: string } | null;
-  floor?: { floorId: number; label: string };
+  floor?: { floorId: number; label: string; labelEn?: string | null };
   subCategories?: DefectSubCategoryResponse[];
   plan?: { planId: number; name: string; imageUrl: string } | null;
   planId?: number | null;
@@ -134,7 +135,7 @@ export function useRepairDetail(defectId: number) {
 
         const roomName = data.room?.roomName || '-';
         const subRoomName = data.subRoom?.roomName || '';
-        const floorLabel = data.floor?.label ? t('stores.contractorRepairDetail.floorPrefix', { label: data.floor.label }) : '-';
+        const floorLabel = data.floor?.label ? formatFloorLabel(data.floor.label, data.floor.labelEn, locale.value) : '-';
         const categoryNames = Array.from(
           new Set(
             (data.subCategories ?? [])

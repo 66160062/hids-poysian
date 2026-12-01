@@ -1,6 +1,7 @@
 import { ref, computed } from 'vue'
 import { api } from 'src/boot/axios'
-import { t } from 'src/boot/i18n'
+import { t, i18n } from 'src/boot/i18n'
+import { formatFloorLabel } from 'src/utils/floorLabel'
 import { localizedName } from 'src/composables/useLocalizedField'
 import { formatLocation } from 'src/utils/location'
 
@@ -52,7 +53,7 @@ interface DefectResponse {
   createdAt: string
   room?: { roomId: number; roomName: string }
   subRoom?: { subRoomId: number; roomName: string } | null
-  floor?: { floorId: number; label: string }
+  floor?: { floorId: number; label: string; labelEn?: string | null }
   subCategories?: DefectSubCategoryResponse[]
   planId?: number | null
   planX?: number | null
@@ -95,7 +96,7 @@ export function useDefectList() {
         )
         const roomName = defect.room?.roomName || '-'
         const subRoomName = defect.subRoom?.roomName || ''
-        const floorLabel = defect.floor?.label ? t('stores.defectList.floorPrefix', { label: defect.floor.label }) : '-'
+        const floorLabel = defect.floor?.label ? formatFloorLabel(defect.floor.label, defect.floor.labelEn, i18n.global.locale) : '-'
 
         return {
           defectId: defect.defectId,
