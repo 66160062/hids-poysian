@@ -6,6 +6,9 @@ import { InspectionRoundsService } from './inspection-rounds.service';
 import { ReportsService } from 'src/reports/reports.service';
 import { AuthService } from 'src/auth/auth.service';
 import { InspectionRound } from 'src/inspection-rounds/entities/inspection-round.entity';
+import { GUARDS_METADATA } from '@nestjs/common/constants';
+import { AuthGuard } from 'src/auth/auth.guard';
+import { RoundAccessGuard } from 'src/auth/round-access.guard';
 import { AiSummaryService } from 'src/ai-summary/ai-summary.service';
 
 describe('InspectionRoundsController', () => {
@@ -89,6 +92,17 @@ describe('InspectionRoundsController', () => {
       isStale: false,
     });
     expect(reports.getCachedReportUrl).toHaveBeenCalledWith(4, 'th-TH');
+  });
+
+  // ลูกค้าที่เข้าผ่านลิงก์ (?token=) ไม่มี Bearer — ถ้าใช้ AuthGuard จะโดน 401 แล้วโดน logout
+  it('guards the report endpoint with RoundAccessGuard so link-token customers can call it', () => {
+    const guards = Reflect.getMetadata(
+      GUARDS_METADATA,
+      InspectionRoundsController.prototype.getReport,
+    ) as unknown[];
+
+    expect(guards).toContain(RoundAccessGuard);
+    expect(guards).not.toContain(AuthGuard);
   });
 
   it('forwards lang=en-US as the en-US locale when requesting the cached report url', async () => {

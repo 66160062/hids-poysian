@@ -295,7 +295,12 @@
             color="primary"
             icon="download"
             :label="t('inspector.detail.downloadPdf')"
-            @click="pdfReportRef?.exportPdf()"
+            type="a"
+            :href="pdfReportRef?.reportUrl ?? undefined"
+            target="_blank"
+            rel="noopener"
+            :disable="!pdfReportRef?.reportUrl"
+            :loading="pdfReportRef?.isGenerating"
           />
         </q-toolbar>
 

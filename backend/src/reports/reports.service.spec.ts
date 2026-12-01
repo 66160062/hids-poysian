@@ -151,6 +151,43 @@ describe('ReportsService', () => {
       });
     });
 
+    // iOS Safari เปิด PDF inline แล้วไม่มีทางบันทึก — Supabase รับ ?download=<ชื่อ> เพื่อตั้ง Content-Disposition: attachment
+    it.each([
+      ['th-TH', 'report-job7-round2.pdf', 'lastPdfUrl'],
+      ['en-US', 'report-job7-round2-en.pdf', 'lastPdfUrlEn'],
+    ] as const)(
+      'appends ?download=<filename> to the returned %s url',
+      async (locale, filename, urlColumn) => {
+        roundRepo.findOneBy.mockResolvedValue({
+          jobId: 7,
+          roundNumber: 2,
+          status: 'APPROVED',
+          [urlColumn]: 'https://example.com/reports/cached.pdf',
+        });
+
+        const result = await service.getCachedReportUrl(1, locale);
+
+        expect(result.url).toBe(
+          `https://example.com/reports/cached.pdf?download=${filename}`,
+        );
+      },
+    );
+
+    it('appends the download param with & when the stored url already has a query string', async () => {
+      roundRepo.findOneBy.mockResolvedValue({
+        jobId: 7,
+        roundNumber: 2,
+        status: 'APPROVED',
+        lastPdfUrl: 'https://example.com/reports/cached.pdf?v=1',
+      });
+
+      const result = await service.getCachedReportUrl(1);
+
+      expect(result.url).toBe(
+        'https://example.com/reports/cached.pdf?v=1&download=report-job7-round2.pdf',
+      );
+    });
+
     it('returns the cached pdf url and isStale=false when the data has not changed, without touching Puppeteer', async () => {
       const generatedAt = new Date('2026-01-01T00:00:00Z');
       roundRepo.findOneBy.mockResolvedValue({

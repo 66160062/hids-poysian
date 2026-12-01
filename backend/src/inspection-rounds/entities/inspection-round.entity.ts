@@ -8,6 +8,7 @@ import {
   JoinColumn,
   OneToMany,
   Index,
+  RelationId,
 } from 'typeorm';
 import { InspectionJob } from 'src/inspection-jobs/entities/inspection-job.entity';
 import { InspectionTeamMember } from 'src/inspection-team-members/entities/inspection-team-member.entity';
@@ -157,6 +158,10 @@ export class InspectionRound {
   @ManyToOne(() => InspectionJob)
   @JoinColumn({ name: 'job_id' })
   job!: InspectionJob;
+
+  // โหลดมากับ findOneBy โดยไม่ต้อง join — ใช้ตั้งชื่อไฟล์ PDF ตอนดาวน์โหลด (ดู ReportsService.getCachedReportUrl)
+  @RelationId((round: InspectionRound) => round.job)
+  jobId!: number;
 
   @OneToMany(() => InspectionTeamMember, (teamMember) => teamMember.round)
   teamMembers!: InspectionTeamMember[];

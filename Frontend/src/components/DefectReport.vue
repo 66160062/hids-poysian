@@ -801,7 +801,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue';
+import { ref, computed, readonly, onMounted, onUnmounted, nextTick, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { api } from 'src/boot/axios';
 import messages from 'src/i18n';
@@ -891,8 +891,10 @@ const props = withDefaults(
     // (Admin/Customer/Inspector) ห้ามเปิดใน PrintDefectReportPage.vue เพราะ Puppeteer จะ screenshot
     // banner นี้ติดไปในตัว PDF ด้วย
     checkFreshness?: boolean;
+    // token จากลิงก์ลูกค้า/ผู้รับเหมา — ส่งไปกับ /report เพราะคนกลุ่มนี้ไม่มี Bearer (ดู RoundAccessGuard)
+    linkToken?: string | null;
   }>(),
-  { checkFreshness: false },
+  { checkFreshness: false, linkToken: null },
 );
 
 interface SummaryAnswerValue {
@@ -1097,6 +1099,12 @@ function handleWheel(e: WheelEvent) {
 }
 
 const isReportStale = ref(false);
+// URL ของ PDF ที่ backend cache ไว้ (ได้มาจาก poll freshness) — เก็บไว้ให้ปุ่มดาวน์โหลดเป็นลิงก์ตรงๆ
+// ได้ (ต้อง window.open แบบ sync ใน click handler ไม่งั้น iOS Safari บล็อก popup เพราะ gesture หลุดตอน await)
+const reportUrl = ref<string | null>(null);
+// เช็ครอบแรกเสร็จแล้วแต่ยังไม่มี PDF = backend กำลังสร้างอยู่
+const hasCheckedReport = ref(false);
+const isGenerating = computed(() => hasCheckedReport.value && !reportUrl.value);
 let freshnessTimer: ReturnType<typeof setInterval> | null = null;
 let resizeObserver: ResizeObserver | null = null;
 
@@ -1109,10 +1117,17 @@ function onWindowResize() {
 // คนที่กดเข้ามาดูจะเห็นสรุป/PDF เก่าอยู่ เลย poll เตือนไว้กันงงว่าทำไมข้อมูลไม่ตรงกับที่เพิ่งแก้
 async function checkReportFreshness() {
   try {
-    const { data } = await api.get<{ isStale: boolean }>(
+    const { data } = await api.get<{ url: string | null; isStale: boolean }>(
       `/inspection-rounds/${props.round.roundId}/report`,
-      { params: { lang: locale.value } },
+      {
+        params: {
+          lang: locale.value,
+          ...(props.linkToken ? { token: props.linkToken } : {}),
+        },
+      },
     );
+    reportUrl.value = data.url ?? null;
+    hasCheckedReport.value = true;
     isReportStale.value = data.isStale;
     if (!data.isStale && freshnessTimer) {
       clearInterval(freshnessTimer);
@@ -1134,6 +1149,9 @@ function startFreshnessPolling() {
 watch(locale, () => {
   if (!props.checkFreshness) return;
   isReportStale.value = false;
+  // URL เป็นของภาษาเดิม — ล้างทิ้งจนกว่า poll ของภาษาใหม่จะตอบ ไม่งั้นปุ่มจะเปิดไฟล์ผิดภาษา
+  reportUrl.value = null;
+  hasCheckedReport.value = false;
   startFreshnessPolling();
 });
 
@@ -1630,21 +1648,14 @@ const generatedAtLabel = computed(() => {
   });
 });
 
-// เช็ค cache PDF ที่ backend generate ไว้ล่วงหน้าก่อนเสมอ (backend/src/reports/reports.service.ts) —
-// มีแล้วเปิดโหลดทันที ไม่ต้อง render ฝั่ง client เลย ถ้ายังไม่มี (เช่นรอบแรกที่ debounce ยังไม่ settle)
-// ค่อย fallback ไปสร้างแบบเดิมผ่าน window.print()
-async function exportPdf() {
-  try {
-    const { data } = await api.get<{ url: string | null; generatedAt: string | null }>(
-      `/inspection-rounds/${props.round.roundId}/report`,
-      { params: { lang: locale.value } },
-    );
-    if (data?.url) {
-      window.open(data.url, '_blank');
-      return;
-    }
-  } catch (err) {
-    console.error('Failed to get cached report URL:', err);
+// ใช้ PDF ที่ backend generate ไว้ล่วงหน้า (reportUrl จาก poll freshness) ถ้ามี — เปิดแบบ sync ทันที
+// ห้ามมี await ก่อน window.open เพราะ iOS Safari/PWA บล็อก popup ที่เปิดหลัง await (gesture หลุด)
+// ถ้ายังไม่มี (เช่นรอบแรกที่ debounce ยังไม่ settle) หรือเป็นโหมดกรองตามหมวด (PDF ที่ cache คือฉบับเต็ม
+// ไม่ตรงกับที่กรอง) ค่อย fallback ไปสร้างฝั่ง client ผ่าน window.print()
+function exportPdf(forceClientSide = false) {
+  if (!forceClientSide && reportUrl.value) {
+    window.open(reportUrl.value, '_blank');
+    return;
   }
 
   exportPdfClientSide();
@@ -1696,10 +1707,15 @@ function exportPdfClientSide() {
 }
 
 const printPdf = () => {
-  void exportPdf();
+  exportPdf();
 };
 
-defineExpose({ exportPdf, printPdf });
+defineExpose({
+  reportUrl: readonly(reportUrl),
+  isGenerating: readonly(isGenerating),
+  exportPdf,
+  printPdf,
+});
 
 // รวมคำตอบเป็น 1 แถวต่อหัวข้อ (template) — API ส่งมาเป็น 1 แถวต่อตัวเลือกที่ติ้ก + 1 แถวต่อรูปหลักฐาน
 // เรียงตาม templateId ให้ลำดับหมวด/หัวข้อตรงกับแบบฟอร์มที่ช่างกรอก ไม่ใช่ตามลำดับที่บันทึก

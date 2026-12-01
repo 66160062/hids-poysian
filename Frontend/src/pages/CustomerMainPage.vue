@@ -340,12 +340,27 @@
                 : t('customer.main.previewReport')
             }}
           </q-toolbar-title>
+          <!-- โหมดกรองตามหมวด: PDF ที่ cache คือฉบับเต็ม ต้องสร้างฝั่ง client ผ่านหน้าต่างพิมพ์เสมอ -->
           <q-btn
+            v-if="activeCategoryFilter.length"
             unelevated
             color="primary"
             icon="download"
             :label="t('customer.main.downloadPdf')"
-            @click="pdfReportRef?.exportPdf()"
+            @click="pdfReportRef?.exportPdf(true)"
+          />
+          <q-btn
+            v-else
+            unelevated
+            color="primary"
+            icon="download"
+            :label="t('customer.main.downloadPdf')"
+            type="a"
+            :href="pdfReportRef?.reportUrl ?? undefined"
+            target="_blank"
+            rel="noopener"
+            :disable="!pdfReportRef?.reportUrl"
+            :loading="pdfReportRef?.isGenerating"
           />
         </q-toolbar>
 
@@ -357,6 +372,7 @@
             :defects="filteredPdfDefects"
             :summaryItems="pdfSummaryItems"
             :check-freshness="true"
+            :link-token="linkToken"
           />
         </q-card-section>
       </q-card>
