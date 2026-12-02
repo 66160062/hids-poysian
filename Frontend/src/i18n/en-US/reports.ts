@@ -5,6 +5,7 @@ export default {
     roundOf: 'Round {n}',
     page: 'Page',
     asOf: 'As of {date}',
+    printInstead: 'Print page instead',
     projectInfo: 'Project Information',
     projectNameTh: 'Project Name (TH)',
     projectNameEnLabel: 'Project Name (EN)',

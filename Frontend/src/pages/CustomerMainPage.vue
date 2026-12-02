@@ -340,6 +340,17 @@
                 : t('customer.main.previewReport')
             }}
           </q-toolbar-title>
+          <q-btn
+            v-if="!activeCategoryFilter.length && pdfReportRef?.canPrintInstead"
+            flat
+            dense
+            no-caps
+            color="primary"
+            icon="print"
+            class="q-mr-sm"
+            :label="t('reports.defect.printInstead')"
+            @click="pdfReportRef?.exportPdf(true)"
+          />
           <!-- โหมดกรองตามหมวด: PDF ที่ cache คือฉบับเต็ม ต้องสร้างฝั่ง client ผ่านหน้าต่างพิมพ์เสมอ -->
           <q-btn
             v-if="activeCategoryFilter.length"

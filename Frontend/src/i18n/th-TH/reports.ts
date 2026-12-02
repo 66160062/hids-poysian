@@ -5,6 +5,7 @@ export default {
     roundOf: 'ครั้งที่ {n}',
     page: 'หน้า',
     asOf: 'ข้อมูล ณ {date}',
+    printInstead: 'พิมพ์จากหน้าเว็บแทน',
     projectInfo: 'ข้อมูลโครงการ',
     projectNameTh: 'ชื่อโครงการ TH',
     projectNameEnLabel: 'ชื่อโครงการ EN',
