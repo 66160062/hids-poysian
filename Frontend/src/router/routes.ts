@@ -6,6 +6,7 @@ const routes: RouteRecordRaw[] = [
     path: '/',
     redirect: () => {
       const auth = useAuthStore();
+      auth.dropExpiredSession();
 
       if (!auth.token) return '/login';
 

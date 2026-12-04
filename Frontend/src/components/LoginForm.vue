@@ -46,6 +46,10 @@
         <a class="forgot">{{ t('login.forgotPassword') }}</a>
       </div>
 
+      <div v-if="auth.sessionExpired && !loginFailed" class="text-grey-8 q-mt-sm" role="status">
+        {{ t('login.sessionExpired') }}
+      </div>
+
       <div v-if="loginFailed" class="error q-mt-sm">
         {{ t('login.invalidCredentials') }}
       </div>

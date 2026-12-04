@@ -23,7 +23,7 @@ export const UPLOAD_TIMEOUT_MS = 60_000;
 
 const api = axios.create({ baseURL: import.meta.env.VITE_API_URL });
 
-export default defineBoot(({ app }) => {
+export default defineBoot(({ app, router }) => {
   // ⭐ เพิ่ม Request Interceptor (แนบ JWT Token)
   api.interceptors.request.use((config) => {
     const auth = useAuthStore();
@@ -43,7 +43,15 @@ export default defineBoot(({ app }) => {
     (error) => {
       if (error.response?.status === 401) {
         const auth = useAuthStore();
-        auth.logout();
+        const hadStaffSession = !!auth.token;
+        if (hadStaffSession) auth.expireSession();
+        else auth.logout();
+        // session ของ staff ใช้ไม่ได้แล้ว (หมดอายุ/ถูกเพิกถอน) — พาไปหน้า login แทนที่จะปล่อยหน้าค้างโชว์ error
+        // ไม่แตะผู้ที่ไม่ได้ล็อกอินแบบ staff (ลูกค้า/ผู้รับเหมาที่เข้าผ่านลิงก์, หน้า login ที่รหัสผิด)
+        const current = router.currentRoute.value;
+        if (hadStaffSession && current.path !== '/login' && !current.meta.publicLink) {
+          void router.replace('/login');
+        }
       }
 
       return Promise.reject(error instanceof Error ? error : new Error(String(error)));

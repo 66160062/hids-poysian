@@ -4,5 +4,6 @@ export default {
   password: 'Password',
   forgotPassword: 'Forgot password?',
   submit: 'Login',
+  sessionExpired: 'Your session has expired. Please log in again.',
   invalidCredentials: 'Incorrect email or password',
 };
