@@ -641,10 +641,33 @@ describe('AuthService', () => {
       expect(code).toMatch(CODE_RE);
       expect(code).not.toBe('AAAAAAAAAA');
       expect(jobsRepo.update).toHaveBeenCalledWith(
-        { jobId: 5 },
+        { jobId: 5, deletedAt: IsNull() },
         { customerShareCode: code },
       );
       expect(jobsRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('throws NotFoundException when rotation update affects 0 rows (concurrently deleted job)', async () => {
+      const job = { jobId: 5, customerShareCode: 'AAAAAAAAAA' };
+      const loggerErrorSpy = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      jobsRepo.findOne.mockResolvedValue(job);
+      jobsRepo.update.mockResolvedValue({ affected: 0 });
+
+      try {
+        await expect(service.rotateCustomerShareCode(5)).rejects.toBeInstanceOf(
+          NotFoundException,
+        );
+        expect(jobsRepo.update).toHaveBeenCalledTimes(1);
+        expect(jobsRepo.update).toHaveBeenCalledWith(
+          { jobId: 5, deletedAt: IsNull() },
+          { customerShareCode: expect.stringMatching(CODE_RE) as string },
+        );
+        expect(loggerErrorSpy).not.toHaveBeenCalled();
+      } finally {
+        loggerErrorSpy.mockRestore();
+      }
     });
 
     it('retries rotation on Postgres 23505 unique collision and succeeds on retry', async () => {

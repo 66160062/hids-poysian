@@ -17,7 +17,7 @@ export class AddFeedbackBatch202612Schema1764576000000 implements MigrationInter
       `ALTER TABLE "house_type" ADD COLUMN IF NOT EXISTS "plan_layout" varchar(10) NOT NULL DEFAULT 'FLOORS'`,
     );
     await queryRunner.query(
-      `UPDATE "house_type" SET "plan_layout" = 'UNIT' WHERE btrim("name") IN ('คอนโดมิเนียม', 'อพาร์ทเม้นท์')`,
+      `UPDATE "house_type" SET "plan_layout" = 'UNIT' WHERE btrim("name") IN ('คอนโดมิเนียม', 'อพาร์ทเม้นท์') AND "plan_layout" <> 'UNIT'`,
     );
 
     // 3 & 4. house_plans.section + house_plans.section_label

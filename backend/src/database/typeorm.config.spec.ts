@@ -111,13 +111,20 @@ describe('buildTypeOrmOptions', () => {
     expect(devSslOn.ssl).toEqual({ rejectUnauthorized: false });
   });
 
-  it('falls back to port 5432 when DB_PORT is invalid', () => {
-    const options = buildTypeOrmOptions(
-      makeEnvGetter({
-        DB_PORT: 'not-a-number',
-      }),
+  it('falls back to port 5432 when DB_PORT is invalid or out of TCP range', () => {
+    for (const invalidPort of ['not-a-number', '0', '-1', '65536', '70000']) {
+      const options = buildTypeOrmOptions(
+        makeEnvGetter({
+          DB_PORT: invalidPort,
+        }),
+      );
+      expect(options.port).toBe(5432);
+    }
+
+    expect(buildTypeOrmOptions(makeEnvGetter({ DB_PORT: '1' })).port).toBe(1);
+    expect(buildTypeOrmOptions(makeEnvGetter({ DB_PORT: '65535' })).port).toBe(
+      65535,
     );
-    expect(options.port).toBe(5432);
   });
 
   it('configures SnakeNamingStrategy, all entities, and both migration classes', () => {

@@ -47,7 +47,7 @@ describe('AddFeedbackBatch202612Schema1764576000000', () => {
         ),
       );
       const planLayoutBackfillIdx = statements.findIndex((s) =>
-        /UPDATE "?house_type"? SET "?plan_layout"? = 'UNIT' WHERE btrim\("?name"?\) IN \('คอนโดมิเนียม', 'อพาร์ทเม้นท์'\)/i.test(
+        /UPDATE "?house_type"? SET "?plan_layout"? = 'UNIT' WHERE btrim\("?name"?\) IN \('คอนโดมิเนียม', 'อพาร์ทเม้นท์'\) AND "?plan_layout"? <> 'UNIT'/i.test(
           s,
         ),
       );

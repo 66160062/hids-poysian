@@ -21,7 +21,8 @@ ALTER TABLE "house_type"
 
 UPDATE "house_type"
   SET "plan_layout" = 'UNIT'
-  WHERE btrim("name") IN ('คอนโดมิเนียม', 'อพาร์ทเม้นท์');
+  WHERE btrim("name") IN ('คอนโดมิเนียม', 'อพาร์ทเม้นท์')
+    AND "plan_layout" <> 'UNIT';
 
 -- 3 & 4. house_plans.section + house_plans.section_label
 ALTER TABLE "house_plans"

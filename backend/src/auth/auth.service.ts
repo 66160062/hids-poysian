@@ -133,9 +133,13 @@ export class AuthService {
   private async assignShareCode(jobId: number): Promise<string> {
     for (let attempt = 0; attempt < SHARE_CODE_MAX_ATTEMPTS; attempt++) {
       const candidate = this.generateShareCode();
+      let affected: number | undefined;
       try {
-        await this.jobsRepo.update({ jobId }, { customerShareCode: candidate });
-        return candidate;
+        const result = await this.jobsRepo.update(
+          { jobId, deletedAt: IsNull() },
+          { customerShareCode: candidate },
+        );
+        affected = result.affected;
       } catch (error: unknown) {
         if (this.getPgErrorCode(error) !== '23505') {
           this.logger.error(
@@ -144,7 +148,12 @@ export class AuthService {
           );
           throw error;
         }
+        continue;
       }
+      if (!affected) {
+        throw new NotFoundException(`ไม่พบโครงการ ID ${jobId}`);
+      }
+      return candidate;
     }
     throw new BadRequestException('สร้างรหัสลิงก์ไม่สำเร็จ กรุณาลองอีกครั้ง');
   }

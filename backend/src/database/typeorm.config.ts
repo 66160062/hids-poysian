@@ -105,7 +105,9 @@ const parsePort = (value: string | undefined): number => {
     return DEFAULT_DB_PORT;
   }
   const parsed = Number.parseInt(value, 10);
-  return Number.isNaN(parsed) ? DEFAULT_DB_PORT : parsed;
+  return Number.isNaN(parsed) || parsed < 1 || parsed > 65535
+    ? DEFAULT_DB_PORT
+    : parsed;
 };
 
 export const buildTypeOrmOptions = (
