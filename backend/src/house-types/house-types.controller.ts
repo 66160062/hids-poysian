@@ -5,6 +5,7 @@ import {
   Body,
   Patch,
   Param,
+  ParseIntPipe,
   Delete,
   UseGuards,
 } from '@nestjs/common';
@@ -33,22 +34,22 @@ export class HouseTypesController {
   }
 
   @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.houseTypesService.findOne(+id);
+  findOne(@Param('id', ParseIntPipe) id: number) {
+    return this.houseTypesService.findOne(id);
   }
 
   @Patch(':id')
   @UseGuards(AdminGuard)
   update(
-    @Param('id') id: string,
+    @Param('id', ParseIntPipe) id: number,
     @Body() updateHouseTypeDto: UpdateHouseTypeDto,
   ) {
-    return this.houseTypesService.update(+id, updateHouseTypeDto);
+    return this.houseTypesService.update(id, updateHouseTypeDto);
   }
 
   @Delete(':id')
   @UseGuards(AdminGuard)
-  remove(@Param('id') id: string) {
-    return this.houseTypesService.remove(+id);
+  remove(@Param('id', ParseIntPipe) id: number) {
+    return this.houseTypesService.remove(id);
   }
 }

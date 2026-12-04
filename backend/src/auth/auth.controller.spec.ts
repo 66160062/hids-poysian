@@ -1,10 +1,13 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { Request } from 'express';
 import { JwtService } from '@nestjs/jwt';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { AuthGuard } from './auth.guard';
 import { StaffGuard } from './staff.guard';
+import { CreateShareCodeDto } from './dto/create-share-code.dto';
 
 describe('AuthController', () => {
   let controller: AuthController;
@@ -60,17 +63,20 @@ describe('AuthController', () => {
   });
 
   it('share/:code is public (no guards)', () => {
-    expect(
-      Reflect.getMetadata('__guards__', AuthController.prototype.resolveShare),
-    ).toBeUndefined();
+    const handler = Object.getOwnPropertyDescriptor(
+      AuthController.prototype,
+      'resolveShare',
+    )?.value as object;
+    expect(Reflect.getMetadata('__guards__', handler)).toBeUndefined();
     expect(Reflect.getMetadata('__guards__', AuthController)).toBeUndefined();
   });
 
   it('share-code/:jobId requires AuthGuard and StaffGuard', () => {
-    const guards = Reflect.getMetadata(
-      '__guards__',
-      AuthController.prototype.createShareCode,
-    ) as unknown[];
+    const handler = Object.getOwnPropertyDescriptor(
+      AuthController.prototype,
+      'createShareCode',
+    )?.value as object;
+    const guards = Reflect.getMetadata('__guards__', handler) as unknown[];
     expect(guards).toEqual([AuthGuard, StaffGuard]);
   });
 
@@ -88,6 +94,38 @@ describe('AuthController', () => {
     await expect(controller.resolveShare('Ab3dE9xQ2k')).resolves.toEqual({
       project_id: 3,
       token: 't',
+    });
+  });
+
+  describe('CreateShareCodeDto validation & typing', () => {
+    it('binds CreateShareCodeDto as the body parameter type on createShareCode', () => {
+      const paramTypes = Reflect.getMetadata(
+        'design:paramtypes',
+        AuthController.prototype,
+        'createShareCode',
+      ) as unknown[];
+      expect(paramTypes[1]).toBe(CreateShareCodeDto);
+    });
+
+    it('accepts an empty payload and valid boolean rotate values', async () => {
+      const emptyDto = plainToInstance(CreateShareCodeDto, {});
+      const trueDto = plainToInstance(CreateShareCodeDto, { rotate: true });
+      const falseDto = plainToInstance(CreateShareCodeDto, { rotate: false });
+
+      await expect(validate(emptyDto)).resolves.toHaveLength(0);
+      await expect(validate(trueDto)).resolves.toHaveLength(0);
+      await expect(validate(falseDto)).resolves.toHaveLength(0);
+    });
+
+    it('rejects non-boolean rotate values', async () => {
+      const invalidDto = plainToInstance(CreateShareCodeDto, {
+        rotate: 'yes',
+      });
+      const errors = await validate(invalidDto);
+
+      expect(errors).toHaveLength(1);
+      expect(errors[0]?.property).toBe('rotate');
+      expect(errors[0]?.constraints).toHaveProperty('isBoolean');
     });
   });
 });

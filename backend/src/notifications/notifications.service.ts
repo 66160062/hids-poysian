@@ -1,7 +1,30 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { FindOptionsSelect, Repository } from 'typeorm';
 import { Notification, NotificationType } from './entities/notification.entity';
+
+const MAX_NOTIFICATIONS_LIMIT = 100;
+
+const NOTIFICATION_LIST_SELECT: FindOptionsSelect<Notification> = {
+  notificationId: true,
+  type: true,
+  message: true,
+  messageEn: true,
+  isRead: true,
+  recipientRole: true,
+  createdAt: true,
+  job: {
+    jobId: true,
+    inspectionType: true,
+    projectName: true,
+    projectNameEn: true,
+    status: true,
+  },
+  round: {
+    roundId: true,
+    roundNumber: true,
+  },
+};
 
 export interface CreateNotificationInput {
   type: NotificationType;
@@ -43,26 +66,33 @@ export class NotificationsService {
     }
   }
 
-  findForRole(role: string) {
+  findForRole(role: string): Promise<Notification[]> {
     return this.notificationsRepo.find({
       where: { recipientRole: role },
-      relations: ['job', 'round'],
+      relations: { job: true, round: true },
+      select: NOTIFICATION_LIST_SELECT,
       order: { createdAt: 'DESC' },
+      take: MAX_NOTIFICATIONS_LIMIT,
     });
   }
 
-  findForUser(userId: number) {
+  findForUser(userId: number): Promise<Notification[]> {
     return this.notificationsRepo.find({
       where: { recipientUser: { id: userId } },
-      relations: ['job', 'round'],
+      relations: { job: true, round: true },
+      select: NOTIFICATION_LIST_SELECT,
       order: { createdAt: 'DESC' },
+      take: MAX_NOTIFICATIONS_LIMIT,
     });
   }
 
-  async setRead(id: number, isRead: boolean) {
-    const notification = await this.notificationsRepo.findOneByOrFail({
+  async setRead(id: number, isRead: boolean): Promise<Notification> {
+    const notification = await this.notificationsRepo.findOneBy({
       notificationId: id,
     });
+    if (!notification) {
+      throw new NotFoundException(`Notification #${id} not found`);
+    }
     notification.isRead = isRead;
     return this.notificationsRepo.save(notification);
   }
@@ -81,10 +111,13 @@ export class NotificationsService {
     );
   }
 
-  async remove(id: number) {
-    const notification = await this.notificationsRepo.findOneByOrFail({
+  async remove(id: number): Promise<Notification> {
+    const notification = await this.notificationsRepo.findOneBy({
       notificationId: id,
     });
+    if (!notification) {
+      throw new NotFoundException(`Notification #${id} not found`);
+    }
     return this.notificationsRepo.remove(notification);
   }
 }

@@ -2,9 +2,11 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { UsersService } from '../users/users.service';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -32,6 +34,8 @@ const CONTRACTOR_LINK_EXPIRES_IN_SECONDS = 365 * 24 * 60 * 60;
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
     private usersService: UsersService,
     private jwtService: JwtService,
@@ -43,6 +47,7 @@ export class AuthService {
     private teamMembersRepo: Repository<InspectionTeamMember>,
     @InjectRepository(User)
     private authUsersRepo: Repository<User>,
+    private readonly configService: ConfigService,
   ) {}
 
   async validateUser(email: string, password: string) {
@@ -80,7 +85,9 @@ export class AuthService {
   }
 
   private buildShareUrl(projectId: number, role: string, token: string) {
-    const baseUrl = process.env.LINK_BASE_URL ?? 'http://localhost:9000';
+    const baseUrl =
+      this.configService.get<string>('LINK_BASE_URL') ??
+      'http://localhost:9000';
     const pathByRole: Record<string, string> = {
       customer: `/view/prj-${projectId}`,
       contractor: `/fix/prj-${projectId}-con`,
@@ -115,18 +122,39 @@ export class AuthService {
     return code;
   }
 
-  private async assignShareCode(job: InspectionJob): Promise<string> {
-    for (let attempt = 0; attempt < SHARE_CODE_MAX_ATTEMPTS; attempt++) {
-      job.customerShareCode = this.generateShareCode();
-      try {
-        await this.jobsRepo.save(job);
-        return job.customerShareCode;
-      } catch (error) {
-        const code = (error as { code?: string } | null)?.code;
-        if (code !== '23505') throw error;
-      }
+  private getPgErrorCode(error: unknown): string | undefined {
+    if (typeof error === 'object' && error !== null && 'code' in error) {
+      const { code } = error;
+      return typeof code === 'string' ? code : undefined;
     }
-    job.customerShareCode = null;
+    return undefined;
+  }
+
+  private async assignShareCode(jobId: number): Promise<string> {
+    for (let attempt = 0; attempt < SHARE_CODE_MAX_ATTEMPTS; attempt++) {
+      const candidate = this.generateShareCode();
+      let affected: number | undefined;
+      try {
+        const result = await this.jobsRepo.update(
+          { jobId, deletedAt: IsNull() },
+          { customerShareCode: candidate },
+        );
+        affected = result.affected;
+      } catch (error: unknown) {
+        if (this.getPgErrorCode(error) !== '23505') {
+          this.logger.error(
+            `หมุนรหัสลิงก์ลูกค้าไม่สำเร็จสำหรับโครงการ ID ${jobId}`,
+            error instanceof Error ? error.stack : String(error),
+          );
+          throw error;
+        }
+        continue;
+      }
+      if (!affected) {
+        throw new NotFoundException(`ไม่พบโครงการ ID ${jobId}`);
+      }
+      return candidate;
+    }
     throw new BadRequestException('สร้างรหัสลิงก์ไม่สำเร็จ กรุณาลองอีกครั้ง');
   }
 
@@ -152,9 +180,14 @@ export class AuthService {
           .where('job_id = :jobId', { jobId })
           .andWhere('customer_share_code IS NULL')
           .execute();
-      } catch (error) {
-        const code = (error as { code?: string } | null)?.code;
-        if (code !== '23505') throw error;
+      } catch (error: unknown) {
+        if (this.getPgErrorCode(error) !== '23505') {
+          this.logger.error(
+            `สร้างรหัสลิงก์ลูกค้าไม่สำเร็จสำหรับโครงการ ID ${jobId}`,
+            error instanceof Error ? error.stack : String(error),
+          );
+          throw error;
+        }
         continue;
       }
       const stored = await this.findJobForShare(jobId);
@@ -165,7 +198,7 @@ export class AuthService {
 
   async rotateCustomerShareCode(jobId: number): Promise<string> {
     const job = await this.findJobForShare(jobId);
-    return this.assignShareCode(job);
+    return this.assignShareCode(job.jobId);
   }
 
   // public โดยเจตนา (เทียบเท่าลิงก์ยาวเดิม) — ตรวจรูปแบบก่อน query และตอบข้อความเดียวกันทุกกรณีที่ไม่พบ

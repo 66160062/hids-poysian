@@ -12,6 +12,7 @@ import {
 import { Request } from 'express';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
+import { CreateShareCodeDto } from './dto/create-share-code.dto';
 import { LinkTokenGuard } from './link-token.guard';
 import { AuthGuard } from './auth.guard';
 import { StaffGuard } from './staff.guard';
@@ -38,9 +39,9 @@ export class AuthController {
   @UseGuards(AuthGuard, StaffGuard)
   async createShareCode(
     @Param('jobId', ParseIntPipe) jobId: number,
-    @Body() body: { rotate?: boolean },
+    @Body() dto: CreateShareCodeDto,
   ) {
-    const code = body?.rotate
+    const code = dto?.rotate
       ? await this.authService.rotateCustomerShareCode(jobId)
       : await this.authService.getOrCreateCustomerShareCode(jobId);
     return { code };

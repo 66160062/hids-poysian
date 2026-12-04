@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { CreateHouseTypeDto } from './dto/create-house-type.dto';
 import { UpdateHouseTypeDto } from './dto/update-house-type.dto';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -20,8 +20,14 @@ export class HouseTypesService {
     return this.houseTypesRepo.find();
   }
 
-  findOne(id: number) {
-    return this.houseTypesRepo.findOneByOrFail({ house_type_id: id });
+  async findOne(id: number): Promise<HouseType> {
+    const houseType = await this.houseTypesRepo.findOneBy({
+      house_type_id: id,
+    });
+    if (!houseType) {
+      throw new NotFoundException(`HouseType #${id} not found`);
+    }
+    return houseType;
   }
 
   update(id: number, updateHouseTypeDto: UpdateHouseTypeDto) {

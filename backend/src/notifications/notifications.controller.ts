@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { NotificationsService } from './notifications.service';
+import { SetNotificationReadDto } from './dto/set-notification-read.dto';
 import { AuthGuard } from 'src/auth/auth.guard';
 
 interface AuthedRequest {
@@ -37,9 +38,9 @@ export class NotificationsController {
   @ApiOperation({ summary: 'ทำเครื่องหมายอ่าน/ยังไม่อ่าน' })
   setRead(
     @Param('id', ParseIntPipe) id: number,
-    @Body('isRead') isRead: boolean,
+    @Body() dto: SetNotificationReadDto,
   ) {
-    return this.notificationsService.setRead(id, isRead ?? true);
+    return this.notificationsService.setRead(id, dto.isRead);
   }
 
   @Patch('mark-all-read')

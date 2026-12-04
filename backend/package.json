@@ -19,7 +19,11 @@
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
     "test:e2e": "jest --config ./test/jest-e2e.json",
     "eval:ai-summary": "ts-node -r tsconfig-paths/register scripts/ai-summary-eval.ts",
-    "migrate:house-plans": "ts-node -r tsconfig-paths/register scripts/migrate-house-plans.ts"
+    "migrate:house-plans": "ts-node -r tsconfig-paths/register scripts/migrate-house-plans.ts",
+    "migration:run": "ts-node -r tsconfig-paths/register ./node_modules/typeorm/cli.js migration:run -d src/database/data-source.ts",
+    "migration:run:prod": "typeorm migration:run -d dist/database/data-source.js",
+    "migration:revert": "ts-node -r tsconfig-paths/register ./node_modules/typeorm/cli.js migration:revert -d src/database/data-source.ts",
+    "migration:show": "ts-node -r tsconfig-paths/register ./node_modules/typeorm/cli.js migration:show -d src/database/data-source.ts"
   },
   "dependencies": {
     "@nestjs/common": "^11.1.16",
