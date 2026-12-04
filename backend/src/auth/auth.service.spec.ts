@@ -2,9 +2,11 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { AuthService } from './auth.service';
 import { UsersService } from '../users/users.service';
 import { JwtService } from '@nestjs/jwt';
+import { ConfigService } from '@nestjs/config';
 import {
   BadRequestException,
   ForbiddenException,
+  Logger,
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -28,8 +30,10 @@ describe('AuthService', () => {
     findOneBy: jest.Mock;
     findOne: jest.Mock;
     save: jest.Mock;
+    update: jest.Mock;
     createQueryBuilder: jest.Mock;
   };
+  let configService: { get: jest.Mock };
   let qb: {
     update: jest.Mock;
     set: jest.Mock;
@@ -51,7 +55,11 @@ describe('AuthService', () => {
       findOneBy: jest.fn(),
       findOne: jest.fn(),
       save: jest.fn(),
+      update: jest.fn().mockResolvedValue({ affected: 1 }),
       createQueryBuilder: jest.fn(),
+    };
+    configService = {
+      get: jest.fn().mockReturnValue(undefined),
     };
     qb = {
       update: jest.fn().mockReturnThis(),
@@ -86,6 +94,10 @@ describe('AuthService', () => {
           provide: getRepositoryToken(User),
           useValue: authUsersRepo,
         },
+        {
+          provide: ConfigService,
+          useValue: configService,
+        },
       ],
     }).compile();
 
@@ -96,27 +108,49 @@ describe('AuthService', () => {
     expect(service).toBeDefined();
   });
 
-  it('generates a year-lived customer link token', async () => {
+  it('generates a year-lived customer link token using ConfigService LINK_BASE_URL', async () => {
     jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
-    process.env.LINK_BASE_URL = 'https://hids.example.com/';
-
-    await expect(service.generateLinkToken(12, 'customer')).resolves.toEqual({
-      token: 'signed-link-token',
-      url: 'https://hids.example.com/#/view/prj-12?token=signed-link-token',
-      role: 'customer',
-      expires_at: 31_537_000,
-      admin_controlled: false,
-    });
-
-    expect(jwtService.signAsync).toHaveBeenCalledWith(
-      {
-        project_id: 12,
-        role: 'customer',
-      },
-      { expiresIn: 31_536_000 },
+    process.env.LINK_BASE_URL = 'https://ignored-env.example.com/';
+    configService.get.mockImplementation((key: string) =>
+      key === 'LINK_BASE_URL' ? 'https://hids.example.com/' : undefined,
     );
 
-    delete process.env.LINK_BASE_URL;
+    try {
+      await expect(service.generateLinkToken(12, 'customer')).resolves.toEqual({
+        token: 'signed-link-token',
+        url: 'https://hids.example.com/#/view/prj-12?token=signed-link-token',
+        role: 'customer',
+        expires_at: 31_537_000,
+        admin_controlled: false,
+      });
+
+      expect(configService.get).toHaveBeenCalledWith('LINK_BASE_URL');
+      expect(jwtService.signAsync).toHaveBeenCalledWith(
+        {
+          project_id: 12,
+          role: 'customer',
+        },
+        { expiresIn: 31_536_000 },
+      );
+    } finally {
+      delete process.env.LINK_BASE_URL;
+    }
+  });
+
+  it('falls back to http://localhost:9000 when LINK_BASE_URL is unset in ConfigService', async () => {
+    process.env.LINK_BASE_URL = 'https://ignored-env.example.com/';
+    configService.get.mockReturnValue(undefined);
+
+    try {
+      const result = await service.generateLinkToken(12, 'customer');
+
+      expect(configService.get).toHaveBeenCalledWith('LINK_BASE_URL');
+      expect(result.url).toBe(
+        'http://localhost:9000/#/view/prj-12?token=signed-link-token',
+      );
+    } finally {
+      delete process.env.LINK_BASE_URL;
+    }
   });
 
   it('generates an admin-controlled contractor link token', async () => {
@@ -247,9 +281,13 @@ describe('AuthService', () => {
       assignmentsRepo as never,
       teamMembersRepo as never,
       authUsersRepo as never,
+      configService as unknown as ConfigService,
     );
 
-    const result = await loginService.login('inspector@example.com', 'secret123');
+    const result = await loginService.login(
+      'inspector@example.com',
+      'secret123',
+    );
 
     expect(usersService.findByEmailWithPassword).toHaveBeenCalledWith(
       'inspector@example.com',
@@ -273,11 +311,16 @@ describe('AuthService', () => {
       assignmentsRepo as never,
       teamMembersRepo as never,
       authUsersRepo as never,
+      configService as unknown as ConfigService,
     );
     jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
 
     const { token } = await realService.generateLinkToken(12, 'customer');
-    const decoded = realJwtService.decode(token);
+    const decoded = realJwtService.decode<{
+      project_id: number;
+      role: string;
+      exp: number;
+    }>(token);
 
     expect(decoded.project_id).toBe(12);
     expect(decoded.role).toBe('customer');
@@ -588,16 +631,83 @@ describe('AuthService', () => {
       expect(code).not.toBe(candidate);
     });
 
-    it('rotates to a different code', async () => {
+    it('rotates to a different code using targeted jobsRepo.update instead of save', async () => {
       const job = { jobId: 5, customerShareCode: 'AAAAAAAAAA' };
       jobsRepo.findOne.mockImplementation(() => Promise.resolve(job));
-      jobsRepo.save.mockImplementation((j: typeof job) => Promise.resolve(j));
+      jobsRepo.update.mockResolvedValue({ affected: 1 });
 
       const code = await service.rotateCustomerShareCode(5);
 
       expect(code).toMatch(CODE_RE);
       expect(code).not.toBe('AAAAAAAAAA');
-      expect(job.customerShareCode).toBe(code);
+      expect(jobsRepo.update).toHaveBeenCalledWith(
+        { jobId: 5 },
+        { customerShareCode: code },
+      );
+      expect(jobsRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('retries rotation on Postgres 23505 unique collision and succeeds on retry', async () => {
+      const job = { jobId: 5, customerShareCode: 'AAAAAAAAAA' };
+      jobsRepo.findOne.mockResolvedValue(job);
+      jobsRepo.update
+        .mockRejectedValueOnce({ code: '23505' })
+        .mockResolvedValueOnce({ affected: 1 });
+
+      const code = await service.rotateCustomerShareCode(5);
+
+      expect(code).toMatch(CODE_RE);
+      expect(jobsRepo.update).toHaveBeenCalledTimes(2);
+      expect(jobsRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('throws BadRequestException after 5 rotation collisions', async () => {
+      const job = { jobId: 5, customerShareCode: 'AAAAAAAAAA' };
+      jobsRepo.findOne.mockResolvedValue(job);
+      jobsRepo.update.mockRejectedValue({ code: '23505' });
+
+      await expect(service.rotateCustomerShareCode(5)).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      expect(jobsRepo.update).toHaveBeenCalledTimes(5);
+    });
+
+    it('logs unexpected DB errors via NestJS Logger and rethrows on rotation', async () => {
+      const job = { jobId: 5, customerShareCode: 'AAAAAAAAAA' };
+      const dbError = new Error('connection reset');
+      const loggerErrorSpy = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      jobsRepo.findOne.mockResolvedValue(job);
+      jobsRepo.update.mockRejectedValueOnce(dbError);
+
+      try {
+        await expect(service.rotateCustomerShareCode(5)).rejects.toThrow(
+          dbError,
+        );
+        expect(loggerErrorSpy).toHaveBeenCalled();
+      } finally {
+        loggerErrorSpy.mockRestore();
+      }
+    });
+
+    it('logs unexpected DB errors via NestJS Logger and rethrows on getOrCreate', async () => {
+      const job = { jobId: 5, customerShareCode: null };
+      const dbError = new Error('deadlock detected');
+      const loggerErrorSpy = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => undefined);
+      jobsRepo.findOne.mockResolvedValue(job);
+      qb.execute.mockRejectedValueOnce(dbError);
+
+      try {
+        await expect(service.getOrCreateCustomerShareCode(5)).rejects.toThrow(
+          dbError,
+        );
+        expect(loggerErrorSpy).toHaveBeenCalled();
+      } finally {
+        loggerErrorSpy.mockRestore();
+      }
     });
 
     it('throws NotFound when the job does not exist', async () => {
@@ -650,7 +760,11 @@ describe('AuthService', () => {
         { project_id: 12, role: 'customer' },
         expect.anything(),
       );
-      expect(jwtService.verify(result.token).role).toBe('customer');
+      const verified = jwtService.verify(result.token) as {
+        project_id: number;
+        role: string;
+      };
+      expect(verified.role).toBe('customer');
     });
   });
 });
