@@ -22,7 +22,14 @@
             <q-btn flat dense no-caps color="primary" class="cr-fix-btn" :label="t('construction.report.draft.discard')" @click="confirmDiscard" />
           </div>
 
-          <div class="q-mt-md">
+          <!-- โหลดรายงานเดิมไม่สำเร็จ: ซ่อนฟอร์ม (ฟอร์มเปล่าที่กดส่งได้จะสร้างรายงานซ้ำ) แล้วให้ลองใหม่ -->
+          <div v-if="loadFailed" class="cr-banner cr-banner--offline q-mt-md" role="alert">
+            <q-icon name="cloud_off" size="20px" aria-hidden="true" />
+            <span class="col">{{ t('construction.report.loadFailed') }}</span>
+            <q-btn flat dense no-caps color="primary" class="cr-fix-btn" :label="t('construction.report.retry')" @click="withLoading(report.load)" />
+          </div>
+
+          <div v-else class="q-mt-md">
             <StepGeneral v-if="currentKey === 'general'" />
             <StepWork v-else-if="currentKey === 'work'" />
             <StepCrew v-else-if="currentKey === 'crew'" />
@@ -34,7 +41,7 @@
       </q-page>
     </q-page-container>
 
-    <q-footer class="cr-footer">
+    <q-footer v-if="!loadFailed" class="cr-footer">
       <div class="cr-footer__inner">
         <div class="cr-footer__status" role="status" aria-live="polite">
           <template v-if="draftSaveFailed">
@@ -118,6 +125,7 @@ const {
   store,
   step,
   isEditMode,
+  loadFailed,
   isDirty,
   isOnline,
   draftSavedAt,

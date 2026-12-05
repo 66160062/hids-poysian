@@ -7,6 +7,7 @@ import {
 } from 'vue-router';
 import routes from './routes';
 import { useAuthStore } from 'src/stores/useAuth';
+import { isChunkLoadError } from 'src/utils/chunkError';
 
 /*
  * If not building with SSR mode, you can
@@ -83,6 +84,22 @@ export default defineRouter(function (/* { store, ssrContext } */) {
     }
 
     next();
+  });
+
+  // หลัง deploy ไฟล์ของหน้าที่โหลดแบบ lazy เปลี่ยนชื่อ แท็บที่เปิดค้างจะเปลี่ยนหน้าไม่ได้ (หน้าค้าง/หน้าขาว)
+  // → โหลดหน้าเว็บใหม่ไปยังหน้าที่จะไป เพื่อดึงไฟล์ชุดใหม่ กันวนรีโหลดซ้ำด้วยการจำเวลาไว้ใน sessionStorage
+  Router.onError((error, to) => {
+    if (process.env.SERVER || !isChunkLoadError(error)) return;
+    const KEY = 'chunkReloadAt';
+    let last = 0;
+    try {
+      last = Number(sessionStorage.getItem(KEY)) || 0;
+      sessionStorage.setItem(KEY, String(Date.now()));
+    } catch {
+      // sessionStorage ใช้ไม่ได้ (โหมดส่วนตัวบางเบราว์เซอร์) — ยังรีโหลดได้ แค่ไม่มีตัวกันวน
+    }
+    if (Date.now() - last < 10_000) return;
+    window.location.assign(Router.resolve(to).href);
   });
 
   return Router;

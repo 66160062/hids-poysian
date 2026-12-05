@@ -148,6 +148,8 @@ export default {
     submitEdit: 'Save changes',
     noChanges: 'No changes yet',
     offline: "You're offline. Entries are saved on this device. Send when you're back online.",
+    loadFailed: "Couldn't load this round's report. Check your connection and tap Retry.",
+    retry: 'Retry',
     draft: {
       saved: 'Draft saved on this device at {time}',
       failed: "Couldn't save a draft on this device. Keep this page open until you send the report.",

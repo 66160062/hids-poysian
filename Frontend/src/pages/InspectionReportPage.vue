@@ -4,7 +4,25 @@
       <!-- ปุ่มย้อนกลับ/หัวข้ออยู่ที่ layout แล้ว (InspectorScreen / AdminInspectionScreen) -->
       <div class="row items-center justify-between q-pb-md q-px-md relative-position"></div>
 
-      <div class="q-px-lg q-pb-xl col column">
+      <!-- โหลดคำตอบเดิมไม่สำเร็จ: ห้ามโชว์ฟอร์มว่าง เพราะติ๊กแรกจะ autosave (PUT แทนที่ทั้งรอบ) ทับคำตอบที่บันทึกไว้ -->
+      <div
+        v-if="loadState === 'error'"
+        class="q-px-lg q-pb-xl column items-center text-center q-gutter-md"
+        role="alert"
+      >
+        <q-icon name="cloud_off" size="40px" color="grey-6" />
+        <div class="text-body2 text-grey-8">{{ t('inspection.report.loadFailed') }}</div>
+        <q-btn
+          unelevated
+          no-caps
+          color="primary"
+          icon="refresh"
+          :label="t('inspection.report.retry')"
+          @click="loadPage"
+        />
+      </div>
+
+      <div v-else-if="loadState === 'ready'" class="q-px-lg q-pb-xl col column">
         <div class="row items-center justify-between q-mb-md">
           <div class="text-weight-bold" style="font-size: 18px">
             {{ answeredCount }}/{{ totalOptions }}
@@ -279,7 +297,7 @@
         </div>
       </div>
 
-      <div v-if="!isLocked" class="q-px-lg q-pb-xl">
+      <div v-if="!isLocked && loadState === 'ready'" class="q-px-lg q-pb-xl">
         <q-btn
           unelevated
           color="primary"
@@ -681,6 +699,9 @@ function buildAnswerItems() {
   });
 }
 
+// สถานะการโหลดคำตอบเดิม — autosave ทำงานได้เฉพาะเมื่อ 'ready' (ดู loadPage)
+const loadState = ref<'loading' | 'ready' | 'error'>('loading');
+
 // --- Autosave คำตอบ ---
 // PUT แทนที่คำตอบทั้งรอบ (backend ทำใน transaction และไม่แตะแถวรูป) จึงยิงซ้ำได้ปลอดภัย
 // แต่ต้องไม่ให้ 2 request วิ่งซ้อนกัน ไม่งั้นอันเก่าอาจเขียนทับอันใหม่
@@ -691,7 +712,7 @@ let saveTimer: ReturnType<typeof setTimeout> | null = null;
 let answersSaveInFlight: Promise<void> | null = null;
 
 function scheduleAnswersSave(delay = ANSWER_SAVE_DELAY_MS) {
-  if (isLocked.value) return;
+  if (isLocked.value || loadState.value !== 'ready') return;
   answersDirty.value = true;
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
@@ -706,6 +727,8 @@ async function flushAnswers(): Promise<boolean> {
     saveTimer = null;
   }
   while (answersSaveInFlight) await answersSaveInFlight;
+  // ยังไม่ได้โหลดคำตอบเดิมมาครบ = ชุดที่มีในหน้าไม่ใช่ของจริง ห้าม PUT ทับ
+  if (loadState.value !== 'ready') return false;
   if (!answersDirty.value) return !answersSaveFailed.value;
 
   answersDirty.value = false;
@@ -815,9 +838,8 @@ function saveAll() {
   });
 }
 
-onMounted(async () => {
-  window.addEventListener('online', retryPendingSaves);
-
+async function loadPage() {
+  loadState.value = 'loading';
   $q.loading.show({
     spinner: summaryReportSpinner,
     spinnerColor: 'primary',
@@ -826,9 +848,18 @@ onMounted(async () => {
   });
   try {
     await Promise.all([fetchTemplates(), fetchSummaryItems(), fetchLockState({ fresh: true })]);
+    loadState.value = 'ready';
+  } catch (error) {
+    console.error('Load summary page failed:', error);
+    loadState.value = 'error';
   } finally {
     $q.loading.hide();
   }
+}
+
+onMounted(() => {
+  window.addEventListener('online', retryPendingSaves);
+  void loadPage();
 });
 
 onBeforeUnmount(() => {

@@ -48,6 +48,8 @@ export function createConstructionReport(roundId: number) {
   const step = ref(0);
 
   const isLoading = ref(false);
+  // โหลดรายงานเดิมไม่สำเร็จ — ห้ามบันทึกร่าง/ส่ง เพราะฟอร์มที่เห็นไม่ใช่ข้อมูลจริง (ส่งไปจะสร้างรายงานซ้ำหรือทับของเดิม)
+  const loadFailed = ref(false);
   const isEditMode = ref(false);
   const isCarriedForward = ref(false);
   const previousCrew = ref<PreviousRoundCrew | null>(null);
@@ -173,6 +175,7 @@ export function createConstructionReport(roundId: number) {
 
   async function load() {
     isLoading.value = true;
+    loadFailed.value = false;
     stopAutosave();
     try {
       await loadFromServer();
@@ -186,9 +189,13 @@ export function createConstructionReport(roundId: number) {
         restoredDraftAt.value = draft.savedAt;
         draftSavedAt.value = draft.savedAt;
       }
+    } catch (error) {
+      console.error('Load construction report failed:', error);
+      loadFailed.value = true;
     } finally {
       isLoading.value = false;
-      startAutosave();
+      // ไม่เริ่มบันทึกร่างทับเมื่อโหลดพัง — ร่างในเครื่องที่มีอยู่อาจถูกฟอร์มเปล่าเขียนทับ
+      if (!loadFailed.value) startAutosave();
     }
   }
 
@@ -271,6 +278,7 @@ export function createConstructionReport(roundId: number) {
   const blockingProblems = computed(() => problems.value.filter((p) => p.level === 'blocking'));
 
   async function submit(): Promise<SubmitResult> {
+    if (loadFailed.value) return { ok: false, reason: 'invalid' };
     if (blockingProblems.value.length > 0) return { ok: false, reason: 'invalid' };
     const payload = buildPayload(roundId, form.value);
     const formData = new FormData();
@@ -312,6 +320,7 @@ export function createConstructionReport(roundId: number) {
     photos,
     step,
     isLoading,
+    loadFailed,
     isEditMode,
     isCarriedForward,
     isOnline,

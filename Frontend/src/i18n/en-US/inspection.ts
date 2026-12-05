@@ -98,6 +98,7 @@ export default {
     removePhotoMessage: 'The photo will be removed from the report right away.',
     removePhotoError: 'Could not remove the photo',
     retry: 'Retry',
+    loadFailed: "Couldn't load the summary. Your saved answers are safe. Check your connection and tap Retry.",
     autosaveSaving: 'Saving…',
     autosaveSaved: 'All changes saved',
     autosaveFailed: 'Not saved',
