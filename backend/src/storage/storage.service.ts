@@ -47,8 +47,22 @@ export class StorageService {
   }
 
   // ใช้กันทั้ง SSRF (ไป fetch URL มั่วๆ) และ open redirect ตรง endpoint รูปย่อ
+  // ต้องเทียบ origin จริงของ URL — เดิมเช็คแค่ว่ามี path บัคเก็ตปนอยู่ในสตริง (includes) URL ของโดเมนอื่น
+  // ที่ใส่ path นี้ไว้จึงผ่าน แล้วโดน redirect ออกไปเว็บภายนอกตอนย่อรูปไม่สำเร็จ (open redirect)
   static isOwnPublicUrl(url: string): boolean {
-    return url.includes(PUBLIC_URL_PREFIX);
+    const base = process.env.SUPABASE_URL;
+    if (!base) return false;
+    try {
+      const target = new URL(url);
+      const expected = new URL(base);
+      return (
+        (target.protocol === 'https:' || target.protocol === 'http:') &&
+        target.origin === expected.origin &&
+        target.pathname.startsWith(PUBLIC_URL_PREFIX)
+      );
+    } catch {
+      return false;
+    }
   }
 
   // คืน URL ของรูปย่อตามความกว้างที่ขอ สร้างให้ครั้งแรกครั้งเดียวแล้วใช้ซ้ำตลอด เพราะ path คำนวณ

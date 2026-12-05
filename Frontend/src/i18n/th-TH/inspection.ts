@@ -98,6 +98,7 @@ export default {
     removePhotoMessage: 'รูปจะถูกลบออกจากรายงานทันที',
     removePhotoError: 'ลบรูปไม่สำเร็จ',
     retry: 'ลองใหม่',
+    loadFailed: 'โหลดข้อมูลสรุปผลไม่สำเร็จ คำตอบที่บันทึกไว้ยังอยู่ครบ ตรวจสอบอินเทอร์เน็ตแล้วกดลองใหม่',
     autosaveSaving: 'กำลังบันทึก…',
     autosaveSaved: 'บันทึกอัตโนมัติแล้ว',
     autosaveFailed: 'บันทึกไม่สำเร็จ',

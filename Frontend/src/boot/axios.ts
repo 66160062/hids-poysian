@@ -1,7 +1,7 @@
 import { defineBoot } from '#q-app/wrappers';
 import axios, { type AxiosInstance } from 'axios';
 import { useAuthStore } from 'src/stores/useAuth';
-import { isResponseForCurrentSession } from 'src/utils/authSession';
+import { shouldExpireSessionOn401 } from 'src/utils/authSession';
 
 declare module 'vue' {
   interface ComponentCustomProperties {
@@ -44,13 +44,16 @@ export default defineBoot(({ app, router }) => {
     (error) => {
       if (error.response?.status === 401) {
         const auth = useAuthStore();
-        const requestAuth: unknown = (
-          error as { config?: { headers?: Record<string, unknown> } }
-        ).config?.headers?.Authorization;
-        // ทิ้ง session เฉพาะเมื่อ 401 มาจาก request ที่ส่ง token ของ session ปัจจุบันจริง — คำตอบช้าจาก session เก่า
-        // (เช่นหน้าที่หมดอายุยิงค้างไว้ตอนผู้ใช้กำลังล็อกอินใหม่) หรือ /auth/login ที่รหัสผิด ต้องไม่เตะคนที่เพิ่งเข้า
-        const isCurrentSession = isResponseForCurrentSession(
-          typeof requestAuth === 'string' ? requestAuth : undefined,
+        const config = (error as { config?: { url?: string; headers?: Record<string, unknown> } })
+          .config;
+        const requestAuth = config?.headers?.Authorization;
+        // ทิ้ง session เฉพาะเมื่อ 401 มาจาก request ที่ส่ง token ของ session ปัจจุบันจริง และไม่ใช่ /auth/login
+        // (คำตอบช้าจาก session เก่า หรือการตรวจรหัสเดิมที่หน้าโปรไฟล์ ต้องไม่เตะคนที่ยังใช้งานอยู่)
+        const isCurrentSession = shouldExpireSessionOn401(
+          {
+            url: config?.url,
+            authHeader: typeof requestAuth === 'string' ? requestAuth : undefined,
+          },
           auth.token,
         );
         if (isCurrentSession) {

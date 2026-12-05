@@ -1,5 +1,24 @@
 import { describe, it, expect } from 'vitest'
-import { classifyLoginError, isResponseForCurrentSession } from './authSession'
+import {
+  classifyLoginError,
+  isResponseForCurrentSession,
+  shouldExpireSessionOn401,
+} from './authSession'
+
+describe('shouldExpireSessionOn401', () => {
+  it('expires on a 401 from a normal API call made with the current token', () => {
+    expect(shouldExpireSessionOn401({ url: '/inspection-jobs', authHeader: 'Bearer abc' }, 'abc')).toBe(true)
+  })
+
+  it('never expires on a 401 from /auth/login (wrong current password check on the profile page)', () => {
+    expect(shouldExpireSessionOn401({ url: '/auth/login', authHeader: 'Bearer abc' }, 'abc')).toBe(false)
+    expect(shouldExpireSessionOn401({ url: 'http://api.test/auth/login', authHeader: 'Bearer abc' }, 'abc')).toBe(false)
+  })
+
+  it('ignores late 401s from a previous session', () => {
+    expect(shouldExpireSessionOn401({ url: '/users', authHeader: 'Bearer old' }, 'new')).toBe(false)
+  })
+})
 
 describe('classifyLoginError', () => {
   it('treats 401 and 400 as wrong credentials', () => {

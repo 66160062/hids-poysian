@@ -122,9 +122,12 @@ export const useConstructionDailyReportStore = defineStore('constructionDailyRep
       const { data } = await api.get<ConstructionDailyReportResponse>(
         `/construction-daily-reports/round/${roundId}`,
       );
-      return data;
-    } catch {
-      return null;
+      return data ?? null;
+    } catch (err) {
+      // backend ตอบ null เมื่อรอบนี้ยังไม่มีรายงาน — error จริง (เน็ตหลุด/500) ต้องไม่ถูกตีความว่า "ยังไม่มีรายงาน"
+      // ไม่งั้นหน้าจะเปิดฟอร์มเปล่าในโหมดสร้างใหม่ แล้วกดส่งกลายเป็นรายงานซ้ำ
+      if ((err as { response?: { status?: number } }).response?.status === 404) return null;
+      throw err;
     }
   }
 

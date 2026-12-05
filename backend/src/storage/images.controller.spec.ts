@@ -8,6 +8,15 @@ const OWN_URL =
   'https://project.supabase.co/storage/v1/object/public/hids-uploads/defects/a.webp';
 
 describe('ImagesController', () => {
+  // isOwnPublicUrl เทียบ origin กับ SUPABASE_URL (ไม่มีค่า = ปฏิเสธทุก URL)
+  const originalSupabaseUrl = process.env.SUPABASE_URL;
+  beforeAll(() => {
+    process.env.SUPABASE_URL = 'https://project.supabase.co';
+  });
+  afterAll(() => {
+    process.env.SUPABASE_URL = originalSupabaseUrl;
+  });
+
   let controller: ImagesController;
   let storageService: jest.Mocked<Pick<StorageService, 'ensureThumbnail'>>;
   let res: { redirect: jest.Mock; setHeader: jest.Mock };
