@@ -43,6 +43,8 @@ export default defineRouter(function (/* { store, ssrContext } */) {
   // 🔐 Route Guard
   Router.beforeEach((to, from, next) => {
     const auth = useAuthStore();
+    // แท็บที่เปิดค้างไว้ข้ามคืน token อาจหมดอายุระหว่างใช้งาน — เช็คทุกครั้งที่เปลี่ยนหน้า
+    auth.dropExpiredSession();
 
     if (to.meta.publicLink) {
       next();

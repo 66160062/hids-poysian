@@ -6,11 +6,13 @@ const routes: RouteRecordRaw[] = [
     path: '/',
     redirect: () => {
       const auth = useAuthStore();
+      auth.dropExpiredSession();
 
       if (!auth.token) return '/login';
 
       switch (auth.user?.role) {
         case 'admin':
+        case 'super_admin':
           return '/admin';
         case 'inspector':
           return '/inspector/Inspectsdashboard';

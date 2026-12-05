@@ -1114,10 +1114,17 @@ type ReportState = 'checking' | 'generating' | 'ready' | 'unavailable';
 const reportState = ref<ReportState>('checking');
 const isGenerating = computed(() => reportState.value === 'generating');
 const canClientExport = computed(() => reportState.value === 'unavailable');
-let freshnessTimer: ReturnType<typeof setInterval> | null = null;
+let freshnessTimer: ReturnType<typeof setTimeout> | null = null;
 // backend ตอบ stale แต่ไม่มี URL ค้างนานเกินนี้ (เช่น Puppeteer พัง) → เลิกรอ เปิดทาง export ฝั่ง client
 const GENERATING_TIMEOUT_MS = 90_000;
+// รอไฟล์ (generating) นานเกินนี้ → โชว์ทางเลือกรอง "พิมพ์จากหน้าเว็บแทน" ให้คนที่ไม่อยากรอ
+// (ปุ่มหลักยังรอไฟล์จริง เพราะการพิมพ์จากหน้าเว็บใช้ไม่ได้ดีบน iOS)
+const PRINT_INSTEAD_AFTER_MS = 10_000;
+// ระหว่างรอไฟล์ poll ถี่ขึ้นเพื่อให้ปุ่มพร้อมเร็วที่สุดหลังไฟล์เสร็จ; ช่วงอื่นใช้จังหวะปกติ
+const POLL_GENERATING_MS = 3_000;
+const POLL_IDLE_MS = 8_000;
 let generatingSince: number | null = null;
+const canPrintInstead = ref(false);
 let resizeObserver: ResizeObserver | null = null;
 
 function onWindowResize() {
@@ -1144,27 +1151,52 @@ async function checkReportFreshness() {
       generatingSince = null;
     } else if (data.isStale) {
       generatingSince ??= Date.now();
-      reportState.value =
-        Date.now() - generatingSince >= GENERATING_TIMEOUT_MS ? 'unavailable' : 'generating';
+      const waited = Date.now() - generatingSince;
+      reportState.value = waited >= GENERATING_TIMEOUT_MS ? 'unavailable' : 'generating';
+      canPrintInstead.value = reportState.value === 'generating' && waited >= PRINT_INSTEAD_AFTER_MS;
     } else {
       reportState.value = 'unavailable';
       generatingSince = null;
     }
+    if (reportState.value !== 'generating') canPrintInstead.value = false;
     isReportStale.value = data.isStale;
-    if (!data.isStale && freshnessTimer) {
-      clearInterval(freshnessTimer);
-      freshnessTimer = null;
-    }
+    return data.isStale;
   } catch {
     // เช็คไม่สำเร็จ ไม่โชว์ banner ผิดๆ — แต่ถ้ายังไม่มี URL ต้องเปิดทาง export ฝั่ง client ไว้ไม่ให้ปุ่มค้าง
     if (!reportUrl.value) reportState.value = 'unavailable';
+    canPrintInstead.value = false;
+    return true;
   }
 }
 
+// เพิ่มทุกครั้งที่หยุด/เริ่ม polling ใหม่ — คำตอบที่มาจากรอบ polling เก่าจะไม่ตั้งนัดต่อ (กัน 2 สายซ้อนกัน)
+let pollGeneration = 0;
+
+function stopFreshnessPolling() {
+  pollGeneration++;
+  if (freshnessTimer) clearTimeout(freshnessTimer);
+  freshnessTimer = null;
+}
+
+// ใช้ setTimeout ต่อกันแทน setInterval เพื่อปรับจังหวะตามสถานะ และไม่ให้ request ซ้อนกันถ้าเครือข่ายช้า
+// หยุดเมื่อ backend ตอบว่าไฟล์ล่าสุดแล้ว (ไม่ stale)
+function scheduleFreshnessCheck(delayMs: number) {
+  const generation = pollGeneration;
+  freshnessTimer = setTimeout(() => {
+    void checkReportFreshness().then((keepPolling) => {
+      if (generation !== pollGeneration) return;
+      if (!keepPolling) {
+        freshnessTimer = null;
+        return;
+      }
+      scheduleFreshnessCheck(reportState.value === 'generating' ? POLL_GENERATING_MS : POLL_IDLE_MS);
+    });
+  }, delayMs);
+}
+
 function startFreshnessPolling() {
-  if (freshnessTimer) clearInterval(freshnessTimer);
-  void checkReportFreshness();
-  freshnessTimer = setInterval(() => void checkReportFreshness(), 8000);
+  stopFreshnessPolling();
+  scheduleFreshnessCheck(0);
 }
 
 // PDF แต่ละภาษามี cache และ hash แยกกัน — สลับภาษาแล้วต้องเช็คของภาษาใหม่ (และเริ่ม polling ใหม่
@@ -1176,6 +1208,7 @@ watch(locale, () => {
   reportUrl.value = null;
   reportState.value = 'checking';
   generatingSince = null;
+  canPrintInstead.value = false;
   startFreshnessPolling();
 });
 
@@ -1219,7 +1252,7 @@ onUnmounted(() => {
   if (typeof window !== 'undefined') {
     window.removeEventListener('resize', onWindowResize);
   }
-  if (freshnessTimer) clearInterval(freshnessTimer);
+  stopFreshnessPolling();
 });
 
 const summaryStats = computed(() => [
@@ -1748,6 +1781,7 @@ defineExpose({
   reportUrl: readonly(reportUrl),
   isGenerating: readonly(isGenerating),
   canClientExport: readonly(canClientExport),
+  canPrintInstead: readonly(canPrintInstead),
   exportPdf,
   printPdf,
 });

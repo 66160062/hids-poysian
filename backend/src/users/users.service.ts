@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Not, Repository } from 'typeorm';
+import { Not, Raw, Repository } from 'typeorm';
 import { User } from './entities/user.entity';
 import { Branch } from 'src/branches/entities/branch.entity';
 import { Team } from 'src/teams/entities/team.entity';
@@ -128,8 +128,15 @@ export class UsersService {
 
   async findByEmail(email: string) {
     return this.usersRepository.findOne({
-      where: { email },
+      where: { email: this.emailEquals(email) },
       relations: ['team', 'team.branch', 'branch'],
+    });
+  }
+
+  // เทียบอีเมลแบบไม่สนตัวพิมพ์/ช่องว่าง — แถวเก่าอาจถูกบันทึกเป็นตัวใหญ่ปนไว้ กันการสร้างบัญชีซ้ำที่ต่างกันแค่ตัวพิมพ์
+  private emailEquals(email: string) {
+    return Raw((alias) => `LOWER(TRIM(${alias})) = :email`, {
+      email: email.trim().toLowerCase(),
     });
   }
 
@@ -141,7 +148,8 @@ export class UsersService {
       .leftJoinAndSelect('user.team', 'team')
       .leftJoinAndSelect('team.branch', 'teamBranch')
       .leftJoinAndSelect('user.branch', 'branch')
-      .where('user.email = :email', { email })
+      // อีเมลที่บันทึกไว้เดิมอาจมีตัวใหญ่/ช่องว่างปน — เทียบแบบไม่สนตัวพิมพ์ (ผู้เรียกส่งค่าที่ trim+lowercase มาแล้ว)
+      .where('LOWER(TRIM(user.email)) = :email', { email: email.trim().toLowerCase() })
       .getOne();
   }
 
@@ -150,7 +158,7 @@ export class UsersService {
 
     if (updateUserDto.email && updateUserDto.email !== user.email) {
       const existingUser = await this.usersRepository.findOne({
-        where: { email: updateUserDto.email, id: Not(id) },
+        where: { email: this.emailEquals(updateUserDto.email), id: Not(id) },
       });
       if (existingUser) {
         throw new ConflictException('อีเมลนี้ถูกใช้งานในระบบแล้ว');

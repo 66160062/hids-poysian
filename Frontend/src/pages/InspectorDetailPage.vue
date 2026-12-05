@@ -291,6 +291,17 @@
             {{ t('inspector.detail.reportPreviewTitle') }}
           </q-toolbar-title>
           <q-btn
+            v-if="pdfReportRef?.canPrintInstead"
+            flat
+            dense
+            no-caps
+            color="primary"
+            icon="print"
+            class="q-mr-sm"
+            :label="t('reports.defect.printInstead')"
+            @click="pdfReportRef?.exportPdf(true)"
+          />
+          <q-btn
             unelevated
             color="primary"
             icon="download"

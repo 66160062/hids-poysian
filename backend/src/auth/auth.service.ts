@@ -51,12 +51,15 @@ export class AuthService {
   ) {}
 
   async validateUser(email: string, password: string) {
-    const user = await this.usersService.findByEmailWithPassword(email);
-    if (!user) {
-      throw new UnauthorizedException('User not found');
-    }
+    // คีย์บอร์ดมือถือมักพิมพ์ตัวแรกเป็นตัวใหญ่หรือมีช่องว่างติดท้าย — อีเมลไม่สนตัวพิมพ์อยู่แล้ว จึงทำให้เป็นรูปเดียวกันก่อนค้นหา
+    // ไม่ trim รหัสผ่าน (ช่องว่างอาจเป็นส่วนหนึ่งของรหัสจริง)
+    const normalizedEmail = (email ?? '').trim().toLowerCase();
+    const user = await this.usersService.findByEmailWithPassword(normalizedEmail);
+    // ใช้ข้อความเดียวกันทั้งกรณีไม่พบผู้ใช้และรหัสผิด — ไม่บอกใบ้ว่าอีเมลไหนมีอยู่ในระบบ
+    const invalid = () => new UnauthorizedException('อีเมลหรือรหัสผ่านไม่ถูกต้อง');
+    if (!user || typeof password !== 'string') throw invalid();
     const isMatch = await bcrypt.compare(password, user.password);
-    if (!isMatch) throw new UnauthorizedException('รหัสผ่านไม่ถูกต้อง');
+    if (!isMatch) throw invalid();
     return user;
   }
 

@@ -4,23 +4,33 @@
       <div class="title">{{ t('login.title') }}</div>
     </q-card-section>
 
+    <!-- q-form + autocomplete ให้ตัวจัดการรหัสผ่านของเบราว์เซอร์/มือถือจำและเติมค่าให้ได้, Enter กดส่งได้ในตัว -->
+    <q-form @submit.prevent="handleLogin">
     <q-card-section>
       <q-input
         v-model="email"
         :placeholder="t('login.email')"
+        type="email"
+        inputmode="email"
+        autocomplete="username"
+        autocapitalize="off"
+        autocorrect="off"
+        spellcheck="false"
         outlined
         dense
         class="q-mb-md"
-        @keyup.enter="handleLogin"
       />
 
       <q-input
         v-model="password"
         :type="showPassword ? 'text' : 'password'"
         :placeholder="t('login.password')"
+        autocomplete="current-password"
+        autocapitalize="off"
+        autocorrect="off"
+        spellcheck="false"
         outlined
         dense
-        @keyup.enter="handleLogin"
       >
         <template v-slot:append>
           <q-btn
@@ -46,19 +56,27 @@
         <a class="forgot">{{ t('login.forgotPassword') }}</a>
       </div>
 
-      <div v-if="loginFailed" class="error q-mt-sm">
-        {{ t('login.invalidCredentials') }}
+      <div v-if="auth.sessionExpired && !loginFailure" class="text-grey-8 q-mt-sm" role="status">
+        {{ t('login.sessionExpired') }}
+      </div>
+
+      <div v-if="loginFailure" class="error q-mt-sm" role="alert">
+        {{
+          loginFailure === 'unreachable'
+            ? t('login.serverUnreachable')
+            : t('login.invalidCredentials')
+        }}
       </div>
     </q-card-section>
 
     <q-card-section class="flex flex-center">
       <q-btn
+        type="submit"
         :label="t('login.submit')"
         class="login-btn"
         :class="{ 'login-btn--loading': loading }"
         :loading="loading"
         :disable="!email || !password"
-        @click="handleLogin"
         flat
       >
         <template v-slot:loading>
@@ -66,6 +84,7 @@
         </template>
       </q-btn>
     </q-card-section>
+    </q-form>
   </q-card>
 </template>
 
@@ -74,6 +93,7 @@ import { ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { useAuthStore } from 'src/stores/useAuth';
+import type { LoginFailure } from 'src/utils/authSession';
 
 const router = useRouter();
 const auth = useAuthStore();
@@ -83,19 +103,22 @@ const email = ref('');
 const password = ref('');
 const loading = ref(false);
 const showPassword = ref(false);
-const loginFailed = ref(false);
+const loginFailure = ref<LoginFailure | null>(null);
 
 const handleLogin = async () => {
   if (!email.value || !password.value || loading.value) return;
 
   loading.value = true;
-  loginFailed.value = false;
+  loginFailure.value = null;
 
-  const success = await auth.login(email.value, password.value);
+  try {
+    const failure = await auth.login(email.value, password.value);
+    if (failure) {
+      loginFailure.value = failure;
+      return;
+    }
 
-  if (success) {
     const role = auth.user?.role;
-
     if (role === 'inspector') {
       await router.push('/inspector/Inspectsdashboard');
     } else if (role === 'admin' || role === 'super_admin') {
@@ -105,11 +128,10 @@ const handleLogin = async () => {
     } else {
       await router.push('/dashboard');
     }
-  } else {
-    loginFailed.value = true;
+  } finally {
+    // ปลดปุ่มเสมอ แม้การเปลี่ยนหน้าจะพัง — ไม่งั้นปุ่มค้างหมุนจนต้องรีเฟรช
+    loading.value = false;
   }
-
-  loading.value = false;
 };
 </script>
 
