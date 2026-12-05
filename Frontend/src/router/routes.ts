@@ -12,6 +12,7 @@ const routes: RouteRecordRaw[] = [
 
       switch (auth.user?.role) {
         case 'admin':
+        case 'super_admin':
           return '/admin';
         case 'inspector':
           return '/inspector/Inspectsdashboard';

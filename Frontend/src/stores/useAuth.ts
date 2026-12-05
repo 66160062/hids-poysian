@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
-import { api } from 'src/boot/axios';
+import { api, REQUEST_TIMEOUT_MS } from 'src/boot/axios';
+import { classifyLoginError, type LoginFailure } from 'src/utils/authSession';
 import { LocalStorage } from 'quasar';
 import type { User } from 'src/models.ts';
 import { invalidateCache } from 'src/utils/responseCache';
@@ -22,10 +23,15 @@ export const useAuthStore = defineStore('auth', () => {
   );
   const userBranchId = computed(() => user.value?.branchId ?? null);
 
-  async function login(email: string, password: string): Promise<boolean> {
+  // คืน null เมื่อสำเร็จ หรือเหตุที่ล้มเหลว เพื่อให้หน้า login บอกผู้ใช้ได้ถูกว่ารหัสผิด หรือติดต่อเซิร์ฟเวอร์ไม่ได้
+  async function login(email: string, password: string): Promise<LoginFailure | null> {
     try {
-      console.log('Calling:', api.defaults.baseURL + '/auth/login');
-      const res = await api.post('/auth/login', { email, password });
+      // อีเมลไม่สนตัวพิมพ์ — คีย์บอร์ดมือถือมักขึ้นต้นด้วยตัวใหญ่/เติมช่องว่างท้าย (ไม่ trim รหัสผ่าน)
+      const res = await api.post(
+        '/auth/login',
+        { email: email.trim().toLowerCase(), password },
+        { timeout: REQUEST_TIMEOUT_MS },
+      );
 
       invalidateCache();
       user.value = res.data.user;
@@ -35,10 +41,9 @@ export const useAuthStore = defineStore('auth', () => {
       LocalStorage.set('user', user.value);
       LocalStorage.set('token', token.value);
 
-      return true;
+      return null;
     } catch (err) {
-      console.error('Login Error:', err);
-      return false;
+      return classifyLoginError(err);
     }
   }
 

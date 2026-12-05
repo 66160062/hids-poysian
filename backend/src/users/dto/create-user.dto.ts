@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   Allow,
   IsNotEmpty,
@@ -48,6 +48,10 @@ export class CreateUserDto {
     example: 'triphop@gmail.com',
   })
   @Allow()
+  // เก็บเป็นตัวเล็กไม่มีช่องว่าง ให้ตรงกับการค้นหาตอน login (AuthService.validateUser)
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim().toLowerCase() : value,
+  )
   email!: string;
 
   @ApiProperty({

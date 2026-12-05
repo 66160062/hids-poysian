@@ -299,6 +299,64 @@ describe('AuthService', () => {
     ).rejects.toBeInstanceOf(UnauthorizedException);
   });
 
+  describe('login input normalization and error messages', () => {
+    const makeLoginService = (found: unknown) => {
+      const usersService = {
+        findByEmailWithPassword: jest.fn().mockResolvedValue(found),
+      };
+      const svc = new AuthService(
+        usersService as unknown as UsersService,
+        jwtService as never,
+        jobsRepo as never,
+        assignmentsRepo as never,
+        teamMembersRepo as never,
+        authUsersRepo as never,
+        configService as unknown as ConfigService,
+      );
+      return { svc, usersService };
+    };
+
+    it('trims and lowercases the email before looking the user up (mobile keyboards capitalise / add spaces)', async () => {
+      const hash = await bcrypt.hash('secret123', 4);
+      const { svc, usersService } = makeLoginService({
+        id: 3,
+        email: 'inspector@example.com',
+        role: 'inspector',
+        password: hash,
+      });
+      jwtService.signAsync.mockResolvedValue('signed');
+
+      await svc.login('  Inspector@Example.com ', 'secret123');
+
+      expect(usersService.findByEmailWithPassword).toHaveBeenCalledWith(
+        'inspector@example.com',
+      );
+    });
+
+    it('uses the same message for an unknown email and a wrong password', async () => {
+      const hash = await bcrypt.hash('secret123', 4);
+      const missing = makeLoginService(null).svc;
+      const wrongPw = makeLoginService({
+        id: 3,
+        email: 'inspector@example.com',
+        role: 'inspector',
+        password: hash,
+      }).svc;
+
+      const errMissing = await missing
+        .login('nobody@example.com', 'x')
+        .catch((e: unknown) => e);
+      const errWrong = await wrongPw
+        .login('inspector@example.com', 'wrong')
+        .catch((e: unknown) => e);
+
+      expect(errMissing).toBeInstanceOf(UnauthorizedException);
+      expect(errWrong).toBeInstanceOf(UnauthorizedException);
+      expect((errMissing as Error).message).toBe('อีเมลหรือรหัสผ่านไม่ถูกต้อง');
+      expect((errWrong as Error).message).toBe('อีเมลหรือรหัสผ่านไม่ถูกต้อง');
+    });
+  });
+
   it('creates a real JWT that expires in 1 year for customer links', async () => {
     const realJwtService = new JwtService({
       secret: 'test-secret',

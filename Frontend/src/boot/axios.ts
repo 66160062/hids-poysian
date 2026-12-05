@@ -1,6 +1,7 @@
 import { defineBoot } from '#q-app/wrappers';
 import axios, { type AxiosInstance } from 'axios';
 import { useAuthStore } from 'src/stores/useAuth';
+import { isResponseForCurrentSession } from 'src/utils/authSession';
 
 declare module 'vue' {
   interface ComponentCustomProperties {
@@ -43,14 +44,22 @@ export default defineBoot(({ app, router }) => {
     (error) => {
       if (error.response?.status === 401) {
         const auth = useAuthStore();
-        const hadStaffSession = !!auth.token;
-        if (hadStaffSession) auth.expireSession();
-        else auth.logout();
-        // session ของ staff ใช้ไม่ได้แล้ว (หมดอายุ/ถูกเพิกถอน) — พาไปหน้า login แทนที่จะปล่อยหน้าค้างโชว์ error
-        // ไม่แตะผู้ที่ไม่ได้ล็อกอินแบบ staff (ลูกค้า/ผู้รับเหมาที่เข้าผ่านลิงก์, หน้า login ที่รหัสผิด)
-        const current = router.currentRoute.value;
-        if (hadStaffSession && current.path !== '/login' && !current.meta.publicLink) {
-          void router.replace('/login');
+        const requestAuth: unknown = (
+          error as { config?: { headers?: Record<string, unknown> } }
+        ).config?.headers?.Authorization;
+        // ทิ้ง session เฉพาะเมื่อ 401 มาจาก request ที่ส่ง token ของ session ปัจจุบันจริง — คำตอบช้าจาก session เก่า
+        // (เช่นหน้าที่หมดอายุยิงค้างไว้ตอนผู้ใช้กำลังล็อกอินใหม่) หรือ /auth/login ที่รหัสผิด ต้องไม่เตะคนที่เพิ่งเข้า
+        const isCurrentSession = isResponseForCurrentSession(
+          typeof requestAuth === 'string' ? requestAuth : undefined,
+          auth.token,
+        );
+        if (isCurrentSession) {
+          auth.expireSession();
+          // พาไปหน้า login แทนที่จะปล่อยหน้าค้างโชว์ error (ไม่แตะลูกค้า/ผู้รับเหมาที่เข้าผ่านลิงก์)
+          const current = router.currentRoute.value;
+          if (current.path !== '/login' && !current.meta.publicLink) {
+            void router.replace('/login');
+          }
         }
       }
 
