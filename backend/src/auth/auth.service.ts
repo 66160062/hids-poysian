@@ -334,11 +334,18 @@ export class AuthService {
       throw new UnauthorizedException('Token not found');
     }
 
-    const payload = await this.jwtService.verifyAsync<{
-      project_id: number;
-      role: string;
-      generation?: number;
-    }>(token);
+    // ลิงก์หมดอายุ/ถูกปลอมต้องตอบ 401 — เดิม error ของ jwt หลุดออกไปเป็น 500 ทาง JobAccessGuard/RoundAccessGuard
+    // ทำให้หน้าลูกค้าแยกไม่ออกว่า "ลิงก์หมดอายุ" หรือ "เซิร์ฟเวอร์พัง"
+    let payload: { project_id: number; role: string; generation?: number };
+    try {
+      payload = await this.jwtService.verifyAsync<{
+        project_id: number;
+        role: string;
+        generation?: number;
+      }>(token);
+    } catch {
+      throw new UnauthorizedException('ลิงก์หมดอายุหรือไม่ถูกต้อง');
+    }
 
     if (payload.role === 'contractor') {
       const job = await this.jobsRepo.findOneBy({ jobId: payload.project_id });

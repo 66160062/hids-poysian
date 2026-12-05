@@ -406,6 +406,22 @@ describe('AuthService', () => {
     );
   });
 
+  it('maps an expired or forged link JWT to 401, not a 500', async () => {
+    jwtService.verifyAsync.mockRejectedValueOnce(
+      Object.assign(new Error('jwt expired'), { name: 'TokenExpiredError' }),
+    );
+    await expect(service.verifyLinkToken('expired')).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
+
+    jwtService.verifyAsync.mockRejectedValueOnce(
+      Object.assign(new Error('invalid signature'), { name: 'JsonWebTokenError' }),
+    );
+    await expect(service.verifyLinkToken('forged')).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
+  });
+
   it('revokes contractor share link', async () => {
     jobsRepo.findOneBy.mockResolvedValue({
       jobId: 12,

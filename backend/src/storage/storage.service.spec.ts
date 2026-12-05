@@ -26,6 +26,44 @@ describe('StorageService', () => {
     service = new StorageService();
   });
 
+  describe('isOwnPublicUrl', () => {
+    const original = process.env.SUPABASE_URL;
+    afterEach(() => {
+      process.env.SUPABASE_URL = original;
+    });
+
+    it('accepts files in our bucket on our Supabase host', () => {
+      process.env.SUPABASE_URL = 'https://project.supabase.co';
+      expect(
+        StorageService.isOwnPublicUrl(
+          'https://project.supabase.co/storage/v1/object/public/hids-uploads/defects/a.webp',
+        ),
+      ).toBe(true);
+    });
+
+    it('rejects another host that merely contains the bucket path (open redirect)', () => {
+      process.env.SUPABASE_URL = 'https://project.supabase.co';
+      for (const url of [
+        'https://evil.com/storage/v1/object/public/hids-uploads/x.webp',
+        'https://project.supabase.co.evil.com/storage/v1/object/public/hids-uploads/x.webp',
+        'https://evil.com/?u=https://project.supabase.co/storage/v1/object/public/hids-uploads/x.webp',
+        'javascript:alert(1)//storage/v1/object/public/hids-uploads/',
+        'not a url',
+      ]) {
+        expect(StorageService.isOwnPublicUrl(url)).toBe(false);
+      }
+    });
+
+    it('fails closed when SUPABASE_URL is not configured', () => {
+      delete process.env.SUPABASE_URL;
+      expect(
+        StorageService.isOwnPublicUrl(
+          'https://project.supabase.co/storage/v1/object/public/hids-uploads/a.webp',
+        ),
+      ).toBe(false);
+    });
+  });
+
   describe('uploadImage', () => {
     it('re-encodes a large or non-webp image to webp before uploading', async () => {
       (sharp as unknown as jest.Mock).mockReturnValue({
