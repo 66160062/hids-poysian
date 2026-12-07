@@ -1,10 +1,17 @@
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
 import { isAxiosError } from 'axios';
-import type { Category, DefectSubCategory, RoomTemplate, SubCategory, Defect } from 'src/models.ts';
+import type { Category, DefectSubCategory, RoomTemplate, Defect } from 'src/models.ts';
 import { api, REQUEST_TIMEOUT_MS, UPLOAD_TIMEOUT_MS } from 'src/boot/axios';
 import { t } from 'src/boot/i18n';
-import { localizedText } from 'src/composables/useLocalizedField';
+import { currentLocale, localizedText } from 'src/composables/useLocalizedField';
+import {
+  countUniqueSpaces,
+  formatSpaceTitle,
+  getFloorGroupKey,
+  getRoomGroupKey,
+  getSeverityGroupKey,
+} from 'src/utils/defectGrouping';
 
 // ── Optimistic save/edit sync tracking ──────────────────────
 // key: real defectId (edit) or a negative temp id (create, until fetchDefects pulls in the real row)
@@ -33,8 +40,13 @@ export interface FilterState {
 // card ที่ใช้แสดงใน InspectionItemCard
 export interface GroupedDefectItem {
   groupKey: string;
-  roomName: string; // ชื่อที่แสดงบน card (ขึ้นกับ groupBy)
-  roomId: number; // templateId ใช้ navigate ไปหน้า roomDefect
+  groupBy: GroupByMode;
+  roomName: string; // ชื่อที่แสดงบน card (ขึ้นกับ groupBy — เช่น "ห้องน้ำ (ห้องนอน 1)")
+  floorId: number | null;
+  roomId: number | null;
+  subRoomId: number | null;
+  subRoomName: string | null;
+  subRoomNameEn: string | null;
   floorLabel: string;
   roomType: string;
   severity: string;
@@ -51,27 +63,16 @@ export interface GroupedDefectItem {
 
 // ── Helpers: ดึงค่าจาก nested Defect object ─────────────────
 
-const getFloorLabel = (d: Defect) => d.floor?.label ?? t('common.unspecified.floor');
+const UNSPECIFIED_FLOOR_KEY = '__unspecified_floor__';
+const UNSPECIFIED_ROOM_TYPE_KEY = '__unspecified_room_type__';
 
-const getRoomName = (d: Defect) =>
-  d.subRoom?.roomName ?? // ห้องย่อย (ละเอียดกว่า)
-  d.room?.roomName ?? // fallback ประเภทห้อง
-  t('common.unspecified.room');
+const getFloorFilterKey = (d: Defect) => d.floor?.label ?? UNSPECIFIED_FLOOR_KEY;
 
-const getRoomType = (d: Defect) => d.room?.roomName ?? t('common.unspecified.roomType');
+const getRoomTypeFilterKey = (d: Defect) => d.room?.roomName ?? UNSPECIFIED_ROOM_TYPE_KEY;
 
-// ค่าข้างบนใช้เป็น "key" (groupKey, ค่า filter) จึงคงเป็นชื่อไทยเสมอ ไม่เปลี่ยนตามภาษา —
-// ถ้าเอาชื่ออังกฤษไปทำ key สลับภาษาตอนมี filter/เปิดหน้าห้องค้างอยู่แล้ว key จะไม่ตรงกัน
-// ส่วน 3 ตัวนี้ใช้แสดงผลเท่านั้น: ชื่ออังกฤษถ้ามีและภาษาเป็นอังกฤษ ไม่งั้นใช้ชื่อไทย
+// 3 ตัวนี้ใช้แสดงผลเท่านั้น: ชื่ออังกฤษถ้ามีและภาษาเป็นอังกฤษ ไม่งั้นใช้ชื่อไทย
 const displayFloorLabel = (d: Defect) =>
   d.floor ? localizedText(d.floor.label, d.floor.labelEn) : t('common.unspecified.floor');
-
-const displayRoomName = (d: Defect) =>
-  d.subRoom
-    ? localizedText(d.subRoom.roomName, d.subRoom.roomNameEn)
-    : d.room
-      ? localizedText(d.room.roomName, d.room.roomNameEn)
-      : t('common.unspecified.room');
 
 const displayRoomType = (d: Defect) =>
   d.room ? localizedText(d.room.roomName, d.room.roomNameEn) : t('common.unspecified.roomType');
@@ -80,18 +81,20 @@ const displayRoomType = (d: Defect) =>
 const getLastActivity = (d: Defect) => {
   const updated = d.updatedAt ? new Date(d.updatedAt).getTime() : 0;
   const created = d.createdAt ? new Date(d.createdAt).getTime() : 0;
-  return Math.max(updated, created);
+  return Math.max(Number.isFinite(updated) ? updated : 0, Number.isFinite(created) ? created : 0);
 };
 
-// เวลาที่ defect ตัวนี้ถูกสร้างครั้งแรก — ใช้ createdAt ก่อน fallback เป็น defectId หรือ updatedAt
+// เวลาที่ defect ตัวนี้ถูกสร้างครั้งแรก — ใช้ createdAt ก่อน fallback เป็น updatedAt (ไม่เอา defectId มาปนหน่วยกับ epoch ms)
 const getFirstCreated = (d: Defect) => {
-  const created = d.createdAt ? new Date(d.createdAt).getTime() : 0;
-  if (created > 0) return created;
-  if (typeof d.defectId === 'number' && d.defectId > 0) return d.defectId;
-  return d.updatedAt ? new Date(d.updatedAt).getTime() : 0;
+  const created = d.createdAt ? new Date(d.createdAt).getTime() : NaN;
+  if (Number.isFinite(created) && created > 0) return created;
+  const updated = d.updatedAt ? new Date(d.updatedAt).getTime() : NaN;
+  if (Number.isFinite(updated) && updated > 0) return updated;
+  return Number.MAX_SAFE_INTEGER;
 };
 
 const SEVERITY_LABEL: Record<string, string> = {
+  Critical: 'Critical',
   Major: 'Major',
   Minor: 'Minor',
 };
@@ -145,7 +148,7 @@ export const useInspectionStore = defineStore('inspection', () => {
   // ── state เดิม (ไม่แตะ) ────────────────────────────────────
   const rooms = ref<RoomTemplate[]>([]);
   const categories = ref<Category[]>([]);
-  const subCategories = ref<SubCategory[]>([]);
+  const subCategories = ref<DefectSubCategory[]>([]);
   const isLoading = ref(false);
 
   // ── state ใหม่ ─────────────────────────────────────────────
@@ -196,28 +199,34 @@ export const useInspectionStore = defineStore('inspection', () => {
   const availableFloors = computed(() => {
     const byKey = new Map<string, string>();
     for (const d of defects.value) {
-      if (!byKey.has(getFloorLabel(d))) byKey.set(getFloorLabel(d), displayFloorLabel(d));
+      const k = getFloorFilterKey(d);
+      if (!byKey.has(k)) byKey.set(k, displayFloorLabel(d));
     }
     return [...byKey.entries()]
-      .sort(([a], [b]) => a.localeCompare(b, 'th'))
+      .sort(([, a], [, b]) => a.localeCompare(b, 'th'))
       .map(([value, label]) => ({ value, label }));
   });
 
   const availableRoomTypes = computed(() => {
     const byKey = new Map<string, string>();
     for (const d of defects.value) {
-      if (!byKey.has(getRoomType(d))) byKey.set(getRoomType(d), displayRoomType(d));
+      const k = getRoomTypeFilterKey(d);
+      if (!byKey.has(k)) byKey.set(k, displayRoomType(d));
     }
     return [...byKey.entries()]
-      .sort(([a], [b]) => a.localeCompare(b))
+      .sort(([, a], [, b]) => a.localeCompare(b, 'th'))
       .map(([value, label]) => ({ value, label }));
   });
 
   const availableSeverityLevels = computed(() => {
-    const order = ['low', 'medium', 'high', 'critical'];
-    const levels = [...new Set(defects.value.map((d) => d.severity))];
+    const order = ['Minor', 'Major', 'Critical', 'low', 'medium', 'high', 'critical'];
+    const levels = [...new Set(defects.value.map((d) => d.severity).filter(Boolean))];
     return levels
-      .sort((a, b) => order.indexOf(a) - order.indexOf(b))
+      .sort((a, b) => {
+        const ai = order.indexOf(a);
+        const bi = order.indexOf(b);
+        return (ai === -1 ? order.length : ai) - (bi === -1 ? order.length : bi);
+      })
       .map((v) => ({ value: v, label: SEVERITY_LABEL[v] ?? v }));
   });
 
@@ -229,23 +238,28 @@ export const useInspectionStore = defineStore('inspection', () => {
     // search
     const q = searchQuery.value.trim().toLowerCase();
     if (q) {
+      const locale = currentLocale();
       list = list.filter((d) => {
-        return (
-          getRoomName(d).toLowerCase().includes(q) ||
-          getRoomType(d).toLowerCase().includes(q) ||
-          getFloorLabel(d).toLowerCase().includes(q) ||
-          displayRoomName(d).toLowerCase().includes(q) ||
-          displayRoomType(d).toLowerCase().includes(q) ||
-          displayFloorLabel(d).toLowerCase().includes(q)
-        );
+        const candidates = [
+          d.room?.roomName,
+          d.room?.roomNameEn,
+          d.subRoom?.roomName,
+          d.subRoom?.roomNameEn,
+          d.floor?.label,
+          d.floor?.labelEn,
+          formatSpaceTitle(d, locale, ''),
+          displayRoomType(d),
+          displayFloorLabel(d),
+        ];
+        return candidates.some((c) => (c ?? '').toLowerCase().includes(q));
       });
     }
 
     if (filter.value.floors.length > 0) {
-      list = list.filter((d) => filter.value.floors.includes(getFloorLabel(d)));
+      list = list.filter((d) => filter.value.floors.includes(getFloorFilterKey(d)));
     }
     if (filter.value.roomTypes.length > 0) {
-      list = list.filter((d) => filter.value.roomTypes.includes(getRoomType(d)));
+      list = list.filter((d) => filter.value.roomTypes.includes(getRoomTypeFilterKey(d)));
     }
     if (filter.value.severityLevels.length > 0) {
       list = list.filter((d) => filter.value.severityLevels.includes(d.severity));
@@ -256,36 +270,51 @@ export const useInspectionStore = defineStore('inspection', () => {
 
   // ── computed ใหม่: group ตาม groupBy ──────────────────────
 
-  const groupedDefects = computed<GroupedDefectItem[]>(() => {
+  function buildOrderMap(source: Defect[], mode: GroupByMode): Map<string, number> {
+    const firstActivityMap = new Map<string, { firstAt: number; minId: number }>();
+    for (const defect of source) {
+      const key = buildGroupKey(defect, mode);
+      const created = getFirstCreated(defect);
+      const id = typeof defect.defectId === 'number' && defect.defectId > 0 ? defect.defectId : Number.MAX_SAFE_INTEGER;
+      const existing = firstActivityMap.get(key);
+      if (!existing) {
+        firstActivityMap.set(key, { firstAt: created, minId: id });
+      } else {
+        existing.firstAt = Math.min(existing.firstAt, created);
+        existing.minId = Math.min(existing.minId, id);
+      }
+    }
+    const orderMap = new Map<string, number>();
+    [...firstActivityMap.entries()]
+      .sort(([, a], [, b]) => (a.firstAt !== b.firstAt ? a.firstAt - b.firstAt : a.minId - b.minId))
+      .forEach(([key], idx) => {
+        orderMap.set(key, idx + 1);
+      });
+    return orderMap;
+  }
+
+  function buildGroupedList(source: Defect[], mode: GroupByMode, orderMap: Map<string, number>): GroupedDefectItem[] {
     const map = new Map<string, GroupedDefectItem>();
 
-    // คำนวณ firstActivityAt ของแต่ละกลุ่มจาก defects ทั้งหมดของรอบ เพื่อให้เลขลำดับห้องคงที่เสมอ
-    const globalFirstActivityMap = new Map<string, number>();
-    for (const defect of defects.value) {
-      const key = buildGroupKey(defect);
-      const created = getFirstCreated(defect);
-      const existing = globalFirstActivityMap.get(key) ?? Infinity;
-      globalFirstActivityMap.set(key, Math.min(existing, created));
-    }
-    const globalOrderMap = new Map<string, number>();
-    [...globalFirstActivityMap.entries()]
-      .sort(([, a], [, b]) => a - b)
-      .forEach(([key], idx) => {
-        globalOrderMap.set(key, idx + 1);
-      });
-
-    for (const defect of filteredDefects.value) {
-      const key = buildGroupKey(defect);
+    for (const defect of source) {
+      const key = buildGroupKey(defect, mode);
       const firstCreated = getFirstCreated(defect);
 
       if (!map.has(key)) {
+        const isRoomMode = mode === 'room_type';
+        const isFloorMode = mode === 'floor';
         map.set(key, {
           groupKey: key,
-          roomName: buildGroupLabel(defect),
-          roomId: defect.room?.roomId ?? defect.defectId,
-          floorLabel: displayFloorLabel(defect),
-          roomType: displayRoomType(defect),
-          severity: defect.severity,
+          groupBy: mode,
+          roomName: buildGroupLabel(defect, mode),
+          floorId: isRoomMode || isFloorMode ? (defect.floor?.floorId ?? null) : null,
+          roomId: isRoomMode ? (defect.room?.roomId ?? null) : null,
+          subRoomId: isRoomMode ? (defect.subRoom?.subRoomId ?? null) : null,
+          subRoomName: isRoomMode ? (defect.subRoom?.roomName ?? null) : null,
+          subRoomNameEn: isRoomMode ? (defect.subRoom?.roomNameEn ?? null) : null,
+          floorLabel: isRoomMode ? displayFloorLabel(defect) : '',
+          roomType: isRoomMode && defect.subRoom ? displayRoomType(defect) : '',
+          severity: mode === 'severity' ? defect.severity : '',
           totalItems: 0,
           passCount: 0,
           failCount: 0,
@@ -294,7 +323,7 @@ export const useInspectionStore = defineStore('inspection', () => {
           defects: [],
           lastActivityAt: 0,
           firstActivityAt: firstCreated,
-          orderIndex: globalOrderMap.get(key),
+          orderIndex: orderMap.get(key),
         });
       }
 
@@ -309,7 +338,7 @@ export const useInspectionStore = defineStore('inspection', () => {
 
     for (const g of map.values()) {
       g.passPercentage = g.totalItems > 0 ? Math.round((g.passCount / g.totalItems) * 100) : 0;
-      g.failPercentage = 100 - g.passPercentage;
+      g.failPercentage = g.totalItems > 0 ? 100 - g.passPercentage : 0;
     }
 
     const groups = [...map.values()];
@@ -325,7 +354,30 @@ export const useInspectionStore = defineStore('inspection', () => {
     });
 
     return groups;
+  }
+
+  const groupedDefects = computed<GroupedDefectItem[]>(() => {
+    const mode = filter.value.groupBy;
+    const globalOrderMap = buildOrderMap(defects.value, mode);
+    return buildGroupedList(filteredDefects.value, mode, globalOrderMap);
   });
+
+  function groupModeOfKey(groupKey: string): GroupByMode {
+    if (groupKey.startsWith('floor__')) return 'floor';
+    if (groupKey.startsWith('severity__')) return 'severity';
+    return 'room_type';
+  }
+
+  // ใช้ใน RoomDefectPage / Header: ค้นหากลุ่มจาก defects ทั้งหมดของรอบตาม prefix ของ groupKey
+  // จึงยังทำงานได้แม้เปิดผ่านลิงก์ตรง/รีเฟรชหน้า (groupBy รีเซ็ต) หรือมี search/filter ค้างอยู่จากหน้า InspectionPage
+  function findGroupByKey(groupKey: string): GroupedDefectItem | undefined {
+    if (!groupKey) return undefined;
+    const mode = groupModeOfKey(groupKey);
+    const matching = defects.value.filter((d) => buildGroupKey(d, mode) === groupKey);
+    if (matching.length === 0) return undefined;
+    const orderMap = buildOrderMap(defects.value, mode);
+    return buildGroupedList(matching, mode, orderMap)[0];
+  }
 
   // ── computed ใหม่: summary card ────────────────────────────
 
@@ -333,9 +385,9 @@ export const useInspectionStore = defineStore('inspection', () => {
     const list = filteredDefects.value;
     const pass = list.filter((d) => d.status === 'verified').length;
     return {
-      totalRooms: new Set(list.map((d) => d.room?.roomId)).size, // ✅ เปลี่ยนจาก templateId เป็น roomId
+      totalRooms: countUniqueSpaces(list),
       totalJobs: new Set(
-        list.flatMap((d) => d.subCategories.map((s) => s.category?.categoryId)).filter(Boolean),
+        list.flatMap((d) => (d.subCategories ?? []).map((s) => s.category?.categoryId)).filter(Boolean),
       ).size,
       totalItems: list.length,
       pass,
@@ -355,25 +407,25 @@ export const useInspectionStore = defineStore('inspection', () => {
 
   // ── helpers (ใช้ใน computed) ───────────────────────────────
 
-  function buildGroupKey(d: Defect): string {
-    switch (filter.value.groupBy) {
+  function buildGroupKey(d: Defect, mode: GroupByMode = filter.value.groupBy): string {
+    switch (mode) {
       case 'floor':
-        return `floor__${getFloorLabel(d)}`;
+        return getFloorGroupKey(d);
       case 'severity':
-        return `severity__${d.severity}`;
+        return getSeverityGroupKey(d.severity);
       default:
-        return `room__${getRoomName(d)}__${getFloorLabel(d)}`;
+        return getRoomGroupKey(d);
     }
   }
 
-  function buildGroupLabel(d: Defect): string {
-    switch (filter.value.groupBy) {
+  function buildGroupLabel(d: Defect, mode: GroupByMode = filter.value.groupBy): string {
+    switch (mode) {
       case 'floor':
         return displayFloorLabel(d);
       case 'severity':
         return SEVERITY_LABEL[d.severity] ?? d.severity;
       default:
-        return displayRoomName(d);
+        return formatSpaceTitle(d, currentLocale(), t('common.unspecified.room'));
     }
   }
 
@@ -520,7 +572,10 @@ export const useInspectionStore = defineStore('inspection', () => {
   }
 
   const isDefect = (value: unknown): value is Defect =>
-    typeof value === 'object' && value !== null && typeof (value as Defect).defectId === 'number';
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as Defect).defectId === 'number' &&
+    Array.isArray((value as Defect).subCategories);
 
   async function runDefectSync(
     id: number,
@@ -539,9 +594,10 @@ export const useInspectionStore = defineStore('inspection', () => {
     };
     try {
       const result = await task();
-      if (isCreate) {
-        if (isDefect(result)) upsertDefect(roundId, result);
-        else await fetchDefects(roundId, { background: true });
+      if (isDefect(result)) {
+        upsertDefect(roundId, result);
+      } else {
+        await fetchDefects(roundId, { background: true });
       }
       delete defectSyncState.value[id];
       syncTasks.delete(id);
@@ -578,7 +634,14 @@ export const useInspectionStore = defineStore('inspection', () => {
   // background: refresh เงียบๆ โดยไม่โชว์ skeleton/error ทับ list ที่แสดงอยู่แล้ว
   async function fetchDefects(roundId: string | number, { background = false } = {}) {
     const key = String(roundId);
+    const isSwitchingRound = defectsRoundId.value !== null && defectsRoundId.value !== key;
+    if (isSwitchingRound) {
+      searchQuery.value = '';
+      resetFilter();
+      sortOrder.value = 'asc';
+    }
     if (!background) {
+      if (isSwitchingRound) defects.value = [];
       isLoadingDefects.value = true;
       defectsError.value = null;
     }
@@ -630,6 +693,8 @@ export const useInspectionStore = defineStore('inspection', () => {
     lastLocation,
     hasDefectsFor,
     groupKeyOf: buildGroupKey,
+    groupModeOfKey,
+    findGroupByKey,
     saveDefect,
     updateDefect,
     deleteDefect,

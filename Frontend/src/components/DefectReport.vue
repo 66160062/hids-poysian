@@ -182,14 +182,14 @@
           </div>
         </div>
 
-        <div class="row q-col-gutter-sm q-px-md q-mb-sm">
-          <div v-for="stat in summaryStats" :key="stat.label" class="col-2">
-            <div class="text-center q-pa-sm stat-card">
-              <div class="text-caption" style="font-size: 10px">
+        <div class="row q-col-gutter-xs q-px-md q-mb-sm">
+          <div v-for="stat in summaryStats" :key="stat.key" class="col">
+            <div class="text-center q-pa-xs stat-card full-height">
+              <div class="text-caption" style="font-size: 9.5px; line-height: 1.2">
                 {{ stat.label }}
               </div>
               <div class="text-h6 text-bold" :style="`color: ${stat.color}`">{{ stat.value }}</div>
-              <div class="text-caption" style="font-size: 10px">{{ t('reports.defect.itemsSuffix') }}</div>
+              <div class="text-caption" style="font-size: 9.5px">{{ t('reports.defect.itemsSuffix') }}</div>
             </div>
           </div>
         </div>
@@ -212,7 +212,7 @@
           <div class="category-table">
             <div
               v-for="row in categoryTableRows"
-              :key="row.name"
+              :key="row.key"
               class="category-table-row"
               :class="{ 'category-table-row-other': row.isOther }"
             >
@@ -229,7 +229,7 @@
           <div class="col-6">
             <div class="section-title q-mb-xs">{{ t('reports.defect.defectsByFloor') }}</div>
             <div class="mini-chart">
-              <div v-for="f in floorCounts" :key="f.name" class="mini-bar-col">
+              <div v-for="f in floorCounts" :key="f.floorId" class="mini-bar-col">
                 <div class="mini-bar-count">{{ f.count }}</div>
                 <div
                   class="mini-bar"
@@ -378,23 +378,13 @@
               <div class="room-title">{{ getRoomShortName(defect) }}</div>
               <div class="info-grid">
                 <span class="label">{{ t('reports.defect.jobTypeLabel') }}</span>
-                <span>{{ localizedName(defect.subCategories?.[0]?.category) }}</span>
+                <span>{{ defectCategoriesLabel(defect) }}</span>
                 <span class="label">{{ t('reports.defect.itemsLabel') }}</span>
                 <span>{{ defect.subCategories?.map((s) => localizedName(s)).join(', ') }}</span>
                 <span class="label">{{ t('reports.defect.noteLabel') }}</span>
                 <span>{{ defectNote(defect) }}</span>
                 <span class="label">{{ t('reports.defect.statusLabel') }}</span>
-                <span>
-                  {{
-                    defect.status === 'pending_repair'
-                      ? t('reports.defect.statusPendingRepair')
-                      : defect.status === 'rejected'
-                        ? t('reports.defect.statusRejected')
-                        : defect.status === 'verified'
-                          ? t('reports.defect.statusVerified')
-                          : defect.status
-                  }}
-                </span>
+                <span>{{ defectStatusLabel(defect.status) }}</span>
               </div>
               <img loading="eager" :src="reportLogo" class="card-logo-watermark-img" />
             </div>
@@ -436,7 +426,7 @@
           {{ t('reports.defect.defectListTitle') }}
         </div>
 
-        <div v-for="group in page" :key="group.roomName" class="q-mb-sm">
+        <div v-for="group in page" :key="group.groupKey" class="q-mb-sm">
           <div
             class="text-center text-bold q-py-xs q-mb-sm"
             style="background: #e3f2fd; border-radius: 8px; font-size: 13px"
@@ -456,13 +446,13 @@
               <div class="card-body">
                 <div class="info-grid">
                   <span class="label">{{ t('reports.defect.jobTypeLabel') }}</span>
-                  <span>{{ localizedName(defect.subCategories?.[0]?.category) }}</span>
+                  <span>{{ defectCategoriesLabel(defect) }}</span>
                   <span class="label">{{ t('reports.defect.itemsLabel') }}</span>
                   <span>{{ defect.subCategories?.map((s) => localizedName(s)).join(', ') }}</span>
                   <span class="label">{{ t('reports.defect.noteLabel') }}</span>
                   <span>{{ defectNote(defect) }}</span>
                   <span class="label">{{ t('reports.defect.statusLabel') }}</span>
-                  <span>{{ defect.status === 'pending_repair' ? t('reports.defect.statusPendingRepair') : defect.status }}</span>
+                  <span>{{ defectStatusLabel(defect.status) }}</span>
                 </div>
                 <img loading="eager" :src="reportLogo" class="card-logo-watermark-img" />
               </div>
@@ -849,6 +839,7 @@ const apiUrl = import.meta.env.VITE_API_URL;
 import { useBranchStore } from 'src/stores/useBranch';
 import { formatLocation } from 'src/utils/location';
 import { coordinatorOf } from 'src/utils/coordinator';
+import { formatSpaceTitle, getSpaceKey } from 'src/utils/defectGrouping';
 const branchStore = useBranchStore();
 // ใช้ข้อมูลสาขาที่มากับ round ก่อน — หน้า print ของ Puppeteer ไม่ได้โหลด branch store ทำให้ footer ว่าง
 const branch = computed(
@@ -1255,29 +1246,68 @@ onUnmounted(() => {
   stopFreshnessPolling();
 });
 
+function defectStatusLabel(status: string): string {
+  switch (status) {
+    case 'pending_repair':
+      return t('reports.defect.statusPendingRepair');
+    case 'repaired':
+      return t('reports.defect.statusRepaired');
+    case 'rejected':
+      return t('reports.defect.statusRejected');
+    case 'verified':
+      return t('reports.defect.statusVerified');
+    default:
+      return status;
+  }
+}
+
+function defectCategoriesLabel(defect: Defect): string {
+  const byId = new Map<number, string>();
+  for (const sub of defect.subCategories ?? []) {
+    const cat = sub.category;
+    if (!cat) continue;
+    if (!byId.has(cat.categoryId)) {
+      const label = localizedName(cat);
+      if (label) byId.set(cat.categoryId, label);
+    }
+  }
+  return [...byId.values()].join(', ');
+}
+
 const summaryStats = computed(() => [
-  { label: t('reports.defect.totalDefects'), value: props.defects.length, color: '#1976d2' },
+  { key: 'total', label: t('reports.defect.totalDefects'), value: props.defects.length, color: '#1976d2' },
   {
+    key: 'major',
     label: 'Major',
     value: props.defects.filter((d) => d.severity === 'Major').length,
     color: '#ef4444',
   },
   {
+    key: 'minor',
     label: 'Minor',
     value: props.defects.filter((d) => d.severity === 'Minor').length,
     color: '#fb8c00',
   },
   {
+    key: 'pending_repair',
     label: t('reports.defect.statusPendingRepair'),
     value: props.defects.filter((d) => d.status === 'pending_repair').length,
     color: '#fb8c00',
   },
   {
+    key: 'repaired',
+    label: t('reports.defect.statusRepaired'),
+    value: props.defects.filter((d) => d.status === 'repaired').length,
+    color: '#1976d2',
+  },
+  {
+    key: 'rejected',
     label: t('reports.defect.statusRejected'),
     value: props.defects.filter((d) => d.status === 'rejected').length,
     color: '#ef4444',
   },
   {
+    key: 'verified',
     label: t('reports.defect.statusVerified'),
     value: props.defects.filter((d) => d.status === 'verified').length,
     color: '#4CAF50',
@@ -1285,33 +1315,58 @@ const summaryStats = computed(() => [
 ]);
 
 const categoryCounts = computed(() => {
-  const counts = new Map<string, { major: number; minor: number }>();
+  const counts = new Map<
+    number,
+    { categoryId: number; name: string; major: number; minor: number; total: number }
+  >();
   props.defects.forEach((d) => {
-    const name = localizedName(d.subCategories?.[0]?.category) || t('reports.defect.unnamedCategory');
-    const entry = counts.get(name) ?? { major: 0, minor: 0 };
-    if (d.severity === 'Major') entry.major += 1;
-    else entry.minor += 1;
-    counts.set(name, entry);
+    const seenCategoryIds = new Set<number>();
+    const categoriesOnDefect: { categoryId: number; name: string }[] = [];
+
+    for (const sub of d.subCategories ?? []) {
+      const cat = sub.category;
+      const catId = cat?.categoryId ?? 0;
+      if (seenCategoryIds.has(catId)) continue;
+      seenCategoryIds.add(catId);
+      categoriesOnDefect.push({
+        categoryId: catId,
+        name: localizedName(cat) || t('reports.defect.unnamedCategory'),
+      });
+    }
+
+    if (categoriesOnDefect.length === 0) {
+      categoriesOnDefect.push({
+        categoryId: 0,
+        name: t('reports.defect.unnamedCategory'),
+      });
+    }
+
+    for (const { categoryId, name } of categoriesOnDefect) {
+      const entry = counts.get(categoryId) ?? { categoryId, name, major: 0, minor: 0, total: 0 };
+      entry.total += 1;
+      if (d.severity === 'Major') entry.major += 1;
+      else if (d.severity === 'Minor') entry.minor += 1;
+      counts.set(categoryId, entry);
+    }
   });
-  return [...counts.entries()]
-    .map(([name, { major, minor }]) => {
-      const count = major + minor;
-      return {
-        name,
-        count,
-        major,
-        minor,
-        majorPct: count > 0 ? (major / count) * 100 : 0,
-        minorPct: count > 0 ? (minor / count) * 100 : 0,
-      };
-    })
-    .sort((a, b) => b.count - a.count);
+  return [...counts.values()]
+    .map(({ categoryId, name, major, minor, total }) => ({
+      categoryId,
+      name,
+      count: total,
+      major,
+      minor,
+      majorPct: total > 0 ? (major / total) * 100 : 0,
+      minorPct: total > 0 ? (minor / total) * 100 : 0,
+    }))
+    .sort((a, b) => b.count - a.count || a.categoryId - b.categoryId);
 });
 
 const CATEGORY_TABLE_LIMIT = 24;
 
 const categoryTableRows = computed(() => {
   const rows = categoryCounts.value.map((cat, index) => ({
+    key: `category-${cat.categoryId}`,
     rank: index + 1,
     name: cat.name,
     major: cat.major,
@@ -1326,13 +1381,15 @@ const categoryTableRows = computed(() => {
   const rest = categoryCounts.value.slice(CATEGORY_TABLE_LIMIT);
   const otherMajor = rest.reduce((sum, c) => sum + c.major, 0);
   const otherMinor = rest.reduce((sum, c) => sum + c.minor, 0);
+  const otherTotal = rest.reduce((sum, c) => sum + c.count, 0);
 
   shown.push({
+    key: 'category-other',
     rank: CATEGORY_TABLE_LIMIT + 1,
     name: t('reports.defect.otherCategoriesFallback', { n: rest.length }),
     major: otherMajor,
     minor: otherMinor,
-    count: otherMajor + otherMinor,
+    count: otherTotal,
     isOther: true,
   });
 
@@ -1355,16 +1412,24 @@ function barColor(count: number, max: number) {
 }
 
 const floorCounts = computed(() => {
-  const byFloor = new Map<string, { count: number; order: number }>();
+  const byFloor = new Map<number, { floorId: number; name: string; count: number; order: number }>();
   props.defects.forEach((d) => {
+    const floorId = d.floor?.floorId ?? 0;
     const name = pickLocalized(d.floor?.label, d.floor?.labelEn) || t('reports.defect.unnamedFloor');
     const order = d.floor?.floorOrder ?? Number.MAX_SAFE_INTEGER;
-    const existing = byFloor.get(name);
-    byFloor.set(name, { count: (existing?.count ?? 0) + 1, order });
+    const existing = byFloor.get(floorId);
+    if (existing) {
+      existing.count += 1;
+    } else {
+      byFloor.set(floorId, { floorId, name, count: 1, order });
+    }
   });
-  return [...byFloor.entries()]
-    .map(([name, { count, order }]) => ({ name, count, order }))
-    .sort((a, b) => a.order - b.order);
+  return [...byFloor.values()].sort((a, b) => {
+    if (a.order !== b.order) return a.order - b.order;
+    const labelCmp = a.name.localeCompare(b.name, locale.value);
+    if (labelCmp !== 0) return labelCmp;
+    return a.floorId - b.floorId;
+  });
 });
 
 const maxFloorCount = computed(() => Math.max(1, ...floorCounts.value.map((f) => f.count)));
@@ -1399,31 +1464,68 @@ const majorChunks = computed(() => {
   return chunks;
 });
 
-const allDefectGroups = computed(() => {
-  const groups: Record<string, Defect[]> = {};
+interface DefectSpaceGroup {
+  groupKey: string;
+  roomName: string;
+  floorId: number;
+  floorOrder: number;
+  floorLabel: string;
+  defects: Defect[];
+}
+
+const allDefectGroups = computed<DefectSpaceGroup[]>(() => {
+  const groups = new Map<string, DefectSpaceGroup>();
   props.defects.forEach((defect) => {
-    const key = getRoomShortName(defect);
-    if (!groups[key]) groups[key] = [];
-    groups[key].push(defect);
+    const groupKey = getSpaceKey(defect);
+    let entry = groups.get(groupKey);
+    if (!entry) {
+      entry = {
+        groupKey,
+        roomName: getRoomShortName(defect),
+        floorId: defect.floor?.floorId ?? 0,
+        floorOrder: defect.floor?.floorOrder ?? Number.MAX_SAFE_INTEGER,
+        floorLabel:
+          pickLocalized(defect.floor?.label, defect.floor?.labelEn) ||
+          t('reports.defect.unnamedFloor'),
+        defects: [],
+      };
+      groups.set(groupKey, entry);
+    }
+    entry.defects.push(defect);
   });
-  return groups;
+  return [...groups.values()];
 });
 
 const orderedDefectGroups = computed(() => {
-  return Object.entries(allDefectGroups.value).sort(([, defectsA], [, defectsB]) => {
-    const orderA = defectsA[0]?.floor?.floorOrder ?? Number.MAX_SAFE_INTEGER;
-    const orderB = defectsB[0]?.floor?.floorOrder ?? Number.MAX_SAFE_INTEGER;
-    return orderA - orderB;
+  return [...allDefectGroups.value].sort((a, b) => {
+    if (a.floorOrder !== b.floorOrder) return a.floorOrder - b.floorOrder;
+    const labelCmp = a.floorLabel.localeCompare(b.floorLabel, locale.value);
+    if (labelCmp !== 0) return labelCmp;
+    return a.floorId - b.floorId;
   });
 });
 
 const allDefectChunks = computed(() => {
-  const pages: { roomName: string; defects: Defect[] }[][] = [];
+  const pages: {
+    groupKey: string;
+    roomName: string;
+    floorId: number;
+    floorLabel: string;
+    defects: Defect[];
+  }[][] = [];
 
-  orderedDefectGroups.value.forEach(([roomName, defects]) => {
-    for (let i = 0; i < defects.length; i += 6) {
-      const chunk = defects.slice(i, i + 6);
-      pages.push([{ roomName, defects: chunk }]);
+  orderedDefectGroups.value.forEach((group) => {
+    for (let i = 0; i < group.defects.length; i += 6) {
+      const chunk = group.defects.slice(i, i + 6);
+      pages.push([
+        {
+          groupKey: group.groupKey,
+          roomName: group.roomName,
+          floorId: group.floorId,
+          floorLabel: group.floorLabel,
+          defects: chunk,
+        },
+      ]);
     }
   });
 
@@ -1610,10 +1712,17 @@ const tocEntries = computed<TocEntry[]>(() => {
 
   if (allDefectChunks.value.length) {
     const floors: TocItem[] = [];
+    const seenFloorIds = new Set<number>();
     allDefectChunks.value.forEach((groups, index) => {
-      const label = pickLocalized(groups[0]?.defects[0]?.floor?.label, groups[0]?.defects[0]?.floor?.labelEn) || t('reports.defect.unnamedFloor');
-      if (!floors.some((floor) => floor.label === label)) {
-        floors.push({ key: `floor-${label}`, label, page: starts.defectList + index });
+      const firstGroup = groups[0];
+      if (!firstGroup) return;
+      if (!seenFloorIds.has(firstGroup.floorId)) {
+        seenFloorIds.add(firstGroup.floorId);
+        floors.push({
+          key: `floor-${firstGroup.floorId}`,
+          label: firstGroup.floorLabel,
+          page: starts.defectList + index,
+        });
       }
     });
     entries.push({
@@ -1689,7 +1798,9 @@ const completionGap = computed(() => {
 });
 
 function getRoomShortName(defect: Defect) {
-  return formatLocation([pickLocalized(defect.room?.roomName, defect.room?.roomNameEn), pickLocalized(defect.subRoom?.roomName, defect.subRoom?.roomNameEn), pickLocalized(defect.floor?.label, defect.floor?.labelEn)]);
+  const spaceTitle = formatSpaceTitle(defect, locale.value, '');
+  const floorLabel = pickLocalized(defect.floor?.label, defect.floor?.labelEn);
+  return formatLocation([spaceTitle, floorLabel]);
 }
 
 function formatDate(dateStr: string) {

@@ -23,12 +23,21 @@
 import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
+import { useInspectionStore } from 'src/stores/useInspection';
+import { localizedText } from 'src/composables/useLocalizedField';
+import {
+  formatSpaceTitle,
+  getFloorGroupKey,
+  getRoomGroupKey,
+  getSeverityGroupKey,
+} from 'src/utils/defectGrouping';
 
 // แอดมินใช้หน้าตรวจชุดเดียวกับ inspector แต่ไม่ได้อยู่ใน InspectorScreen จึงไม่มี top bar ให้กดย้อนกลับ
 // layout นี้ให้เฉพาะ header + ปุ่มย้อนกลับ ไม่มี bottom nav ของ inspector ติดมาด้วย
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const route = useRoute();
 const router = useRouter();
+const inspectionStore = useInspectionStore();
 
 const goBack = () => {
   router.back();
@@ -39,9 +48,35 @@ const hideHeader = computed(
   () => route.path.includes('/add-defect') || route.path.includes('/verify-defect'),
 );
 
+const roomDefectHeaderTitle = computed(() => {
+  const groupKey = typeof route.query.groupKey === 'string' ? route.query.groupKey : '';
+  if (groupKey) {
+    const activeGroup = inspectionStore.groupedDefects.find((g) => g.groupKey === groupKey);
+    if (activeGroup?.roomName) return activeGroup.roomName;
+
+    if (groupKey.startsWith('room__')) {
+      const defect = inspectionStore.defects.find((d) => getRoomGroupKey(d) === groupKey);
+      if (defect) return formatSpaceTitle(defect, locale.value, t('common.unspecified.room'));
+    } else if (groupKey.startsWith('floor__')) {
+      const defect = inspectionStore.defects.find((d) => getFloorGroupKey(d) === groupKey);
+      if (defect) {
+        return defect.floor
+          ? localizedText(defect.floor.label, defect.floor.labelEn)
+          : t('common.unspecified.floor');
+      }
+    } else if (groupKey.startsWith('severity__')) {
+      const defect = inspectionStore.defects.find(
+        (d) => getSeverityGroupKey(d.severity) === groupKey,
+      );
+      if (defect) return defect.severity;
+    }
+  }
+  return (route.query.roomName as string) || t('nav.inspector.roomDefectFallback');
+});
+
 const headerTitle = computed(() => {
   if (route.path.includes('/room-defect')) {
-    return (route.query.roomName as string) || t('nav.inspector.roomDefectFallback');
+    return roomDefectHeaderTitle.value;
   }
   if (route.path.includes('/admin/report/')) {
     return t('nav.inspector.headerReport');

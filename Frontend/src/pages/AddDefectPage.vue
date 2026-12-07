@@ -442,6 +442,7 @@ import { useRouter, useRoute } from 'vue-router';
 // โหลด fabric.js (ก้อนใหญ่) เฉพาะตอนผู้ใช้เปิดเครื่องมือวาดจริงๆ ไม่ต้องโหลดทุกครั้งที่เปิดหน้า
 const ImageAnnotatorDialog = defineAsyncComponent(() => import('src/components/ImageAnnotatorDialog.vue'));
 import { useInspectionStore } from 'src/stores/useInspection';
+import { useAuthStore } from 'src/stores/useAuth';
 import { useRoundLock } from 'src/composables/useRoundLock';
 import { api } from 'src/boot/axios';
 import type { Defect } from 'src/models';
@@ -455,6 +456,7 @@ import { localizedName } from 'src/composables/useLocalizedField';
 const route = useRoute();
 const router = useRouter();
 const inspectionStore = useInspectionStore();
+const authStore = useAuthStore();
 const $q = useQuasar();
 const { t } = useI18n();
 
@@ -736,21 +738,24 @@ const isDuplicateDefect = () => {
     return types.every((id, i) => id === selectedTypes[i]);
   };
 
-  const duplicateInStore = inspectionStore.defects.some((d) =>
-    matchesCurrentForm(
-      d.room?.roomId ?? null,
-      d.subRoom?.subRoomId ?? null,
-      d.floor,
-      d.severity,
-      d.description,
-      d.subCategories.map((s) => s.subCategoryId).sort((a, b) => a - b),
-    ),
-  );
+  const duplicateInStore =
+    inspectionStore.hasDefectsFor(roundId) &&
+    inspectionStore.defects.some((d) =>
+      matchesCurrentForm(
+        d.room?.roomId ?? null,
+        d.subRoom?.subRoomId ?? null,
+        d.floor,
+        d.severity,
+        d.description,
+        d.subCategories.map((s) => s.subCategoryId).sort((a, b) => a - b),
+      ),
+    );
   if (duplicateInStore) return true;
 
   return Object.values(inspectionStore.defectSyncState).some(
     (entry) =>
       entry.isCreate &&
+      String(entry.roundId) === String(roundId) &&
       entry.previewDefect &&
       matchesCurrentForm(
         entry.previewDefect.room?.roomId ?? null,
@@ -771,8 +776,14 @@ const buildLocalSubCategories = () =>
       subCategoryId: s.subCategoryId,
       name: s.name,
       nameEn: s.nameEn ?? null,
-      ...(s.categoryId
-        ? { category: { name: s.categoryId.name, nameEn: s.categoryId.nameEn ?? null, categoryId: s.categoryId.categoryId } }
+      ...(s.category
+        ? {
+            category: {
+              name: s.category.name,
+              nameEn: s.category.nameEn ?? null,
+              categoryId: s.category.categoryId,
+            },
+          }
         : {}),
     }));
 
@@ -796,6 +807,7 @@ const patchDefectLocally = (defectId: number) => {
     severity: form.value.severity,
     subCategories: buildLocalSubCategories(),
     description: form.value.note || '-',
+    ...(form.value.planId ? {} : { plan: null }),
     planId: form.value.planId,
     planX: form.value.planX,
     planY: form.value.planY,
@@ -908,12 +920,17 @@ const handleNext = async () => {
   formData.append('roomId', String(form.value.roomId));
   if (form.value.subRoomId) {
     formData.append('subRoomId', String(form.value.subRoomId));
+  } else if (isEditMode.value) {
+    formData.append('subRoomId', '');
   }
   formData.append('floorId', String(form.value.floorId));
   if (isOtherFloorSelected.value) {
     formData.append('customFloorLabel', form.value.customFloor.trim());
   }
-  formData.append('inspectorId', '1'); // TODO: ดึงจาก auth store
+  const inspectorId = authStore.currentUser?.id;
+  if (!isEditMode.value && inspectorId != null) {
+    formData.append('inspectorId', String(inspectorId));
+  }
   formData.append('severity', form.value.severity);
   formData.append('description', form.value.note || '-');
 
@@ -930,15 +947,23 @@ const handleNext = async () => {
 
   if (form.value.planId) {
     formData.append('planId', String(form.value.planId));
+  } else if (isEditMode.value) {
+    formData.append('planId', '');
   }
   if (form.value.planX !== null && form.value.planX !== undefined) {
     formData.append('planX', String(form.value.planX));
+  } else if (isEditMode.value) {
+    formData.append('planX', '');
   }
   if (form.value.planY !== null && form.value.planY !== undefined) {
     formData.append('planY', String(form.value.planY));
+  } else if (isEditMode.value) {
+    formData.append('planY', '');
   }
   if (form.value.locationZone) {
     formData.append('locationZone', form.value.locationZone);
+  } else if (isEditMode.value) {
+    formData.append('locationZone', '');
   }
 
   if (selectedFile.value) {
@@ -1077,7 +1102,10 @@ async function loadAddDefectData() {
         form.value.jobType = defect.subCategories[0]?.category?.categoryId ?? null;
         form.value.defectTypes = defect.subCategories.map((s: { subCategoryId: number }) => s.subCategoryId);
       }
-      form.value.note = defect.description !== '--' ? defect.description : '';
+      form.value.note =
+        defect.description && defect.description !== '-' && defect.description !== '--'
+          ? defect.description
+          : '';
 
       form.value.planId = defect.plan?.planId ?? defect.planId ?? null;
       form.value.planX =

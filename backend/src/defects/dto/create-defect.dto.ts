@@ -9,6 +9,22 @@ import {
 } from 'class-validator';
 import { DefectStatus } from '../entities/defect.entity';
 import { Transform, Type } from 'class-transformer';
+
+// Multipart FormData ส่งค่าว่าง '' (หรือ 'null') มาตอนผู้ใช้ล้างช่องที่เคยเลือกไว้ (เช่น subRoomId / planId)
+// แปลงเป็น null เพื่อให้ ValidationPipe (@IsOptional) ผ่าน และ service ล้างค่าใน DB เป็น NULL ได้จริง
+// ส่วน field ที่ไม่ได้ส่งมาเลย (undefined) ยังคงเป็น undefined เพื่อไม่แตะค่าเดิมตอน PATCH
+const toNullableNumber = ({ value }: { value: unknown }) => {
+  if (value === undefined) return undefined;
+  if (value === null || value === '' || value === 'null') return null;
+  return Number(value);
+};
+
+const toNullableString = ({ value }: { value: unknown }) => {
+  if (value === undefined) return undefined;
+  if (value === null || value === '' || value === 'null') return null;
+  return value;
+};
+
 export class CreateDefectDto {
   @ApiProperty({ description: 'รหัสรอบตรวจ', example: 1 })
   @Type(() => Number)
@@ -21,10 +37,10 @@ export class CreateDefectDto {
   roomId!: number;
 
   @ApiProperty({ description: 'รหัสห้องย่อย', example: 1, required: false })
+  @Transform(toNullableNumber)
   @IsOptional()
-  @Type(() => Number)
   @IsNumber()
-  subRoomId?: number;
+  subRoomId?: number | null;
 
   @ApiProperty({ description: 'รหัสชั้น', example: 1 })
   @Type(() => Number)
@@ -56,10 +72,11 @@ export class CreateDefectDto {
   @IsNumber({}, { each: true })
   subCategoryIds!: number[];
 
-  @ApiProperty({ description: 'รหัสผู้ตรวจ', example: 1 })
+  @ApiProperty({ description: 'รหัสผู้ตรวจ', example: 1, required: false })
+  @IsOptional()
   @Type(() => Number)
   @IsNumber()
-  inspectorId!: number;
+  inspectorId?: number;
 
   @ApiProperty({
     description: 'รายละเอียด',
@@ -92,37 +109,38 @@ export class CreateDefectDto {
   file?: Express.Multer.File;
 
   @ApiProperty({ description: 'รหัสแปลนบ้าน', example: 1, required: false })
+  @Transform(toNullableNumber)
   @IsOptional()
-  @Type(() => Number)
   @IsNumber()
-  planId?: number;
+  planId?: number | null;
 
   @ApiProperty({
     description: 'พิกัดเปอร์เซ็นต์แกน X (0 - 100)',
     example: 45.5,
     required: false,
   })
+  @Transform(toNullableNumber)
   @IsOptional()
-  @Type(() => Number)
   @IsNumber()
-  planX?: number;
+  planX?: number | null;
 
   @ApiProperty({
     description: 'พิกัดเปอร์เซ็นต์แกน Y (0 - 100)',
     example: 60.25,
     required: false,
   })
+  @Transform(toNullableNumber)
   @IsOptional()
-  @Type(() => Number)
   @IsNumber()
-  planY?: number;
+  planY?: number | null;
 
   @ApiProperty({
     description: 'โซนห้อง/ตำแหน่งระบุ (เช่น ผนังฝั่งระเบียง)',
     example: 'ผนังฝั่งระเบียง',
     required: false,
   })
+  @Transform(toNullableString)
   @IsOptional()
   @IsString()
-  locationZone?: string;
+  locationZone?: string | null;
 }

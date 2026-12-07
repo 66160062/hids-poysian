@@ -102,6 +102,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { useAuthStore } from 'src/stores/useAuth';
+import { useInspectionStore } from 'src/stores/useInspection';
 import { api } from 'src/boot/axios';
 import LanguageToggle from 'src/components/LanguageToggle.vue';
 import { useInspectorJobEditDialog } from 'src/composables/useInspectorJobEditDialog';
@@ -117,6 +118,7 @@ const router = useRouter();
 const route = useRoute();
 
 const authStore = useAuthStore();
+const inspectionStore = useInspectionStore();
 const currentUser = computed(() => authStore.currentUser);
 
 const unreadCount = ref(0);
@@ -221,7 +223,14 @@ const headerTitle = computed(() => {
   return t('nav.inspector.headerDefault');
 });
 
-const roomName = computed(() => (route.query.roomName as string) || t('nav.inspector.roomDefectFallback'));
+const roomName = computed(() => {
+  const groupKey = route.query.groupKey as string | undefined;
+  if (groupKey) {
+    const group = inspectionStore.findGroupByKey(groupKey);
+    if (group?.roomName) return group.roomName;
+  }
+  return (route.query.roomName as string) || t('nav.inspector.roomDefectFallback');
+});
 
 const hideHeader = computed(() => route.path.includes('/add-defect'));
 </script>

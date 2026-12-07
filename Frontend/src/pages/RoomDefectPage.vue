@@ -252,15 +252,16 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 
 import DefectDetailCard from '../components/DefectDetailCard.vue';
+import ActionFab from '../components/ActionFab.vue';
 import { useInspectionStore } from 'src/stores/useInspection';
 import { useRoundLock } from 'src/composables/useRoundLock';
 import { useInspectionRoutes } from 'src/composables/useInspectionRoutes';
-import { localizedName } from 'src/composables/useLocalizedField';
+import { localizedName, localizedText } from 'src/composables/useLocalizedField';
 import { formatLocation } from 'src/utils/location';
 import type { Defect } from 'src/models';
 
@@ -269,31 +270,37 @@ import type { Defect } from 'src/models';
 const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
-const groupKey = route.query.groupKey as string;
+const roundId = computed(() => route.params.roundId as string);
+const groupKey = computed(() => (route.query.groupKey as string) || '');
 
 // ── Store ─────────────────────────────────────────────────────
 
 const store = useInspectionStore();
-const { isLocked, fetchLockState } = useRoundLock(route.params.roundId as string);
+const { isLocked, fetchLockState } = useRoundLock(roundId.value);
 const { addDefectRoute, verifyDefectRoute } = useInspectionRoutes();
 void fetchLockState();
 
-// ── Room defects ──────────────────────────────────────────────
-
-const roomDefects = computed<Defect[]>(() => {
-  const group = store.groupedDefects.find((g) => g.groupKey === groupKey);
-  return group?.defects ?? [];
+onMounted(() => {
+  if (!store.hasDefectsFor(roundId.value)) {
+    void store.fetchDefects(roundId.value);
+  }
 });
 
+// ── Room defects ──────────────────────────────────────────────
+
+const activeGroup = computed(() => store.findGroupByKey(groupKey.value));
+
+const roomDefects = computed<Defect[]>(() => activeGroup.value?.defects ?? []);
+
 // defect ที่กำลังบันทึกใหม่เบื้องหลัง (ยังไม่มีใน store.defects จนกว่า backend จะตอบกลับ)
-// จับคู่ด้วย group key เดียวกับที่ store ใช้จัดกลุ่ม จึงขึ้นได้แม้เป็น defect แรกของห้อง
-// (เดิมเทียบกับ defect ตัวแรกในกลุ่ม ห้องที่ยังไม่มี defect จึงไม่เห็นการ์ดที่กำลังบันทึกเลย)
-const pendingCreateCards = computed<Defect[]>(() =>
-  Object.values(store.defectSyncState)
-    .filter((entry) => entry.isCreate && entry.previewDefect)
+// จับคู่ด้วย group key + roundId เดียวกัน จึงขึ้นได้แม้เป็น defect แรกของห้องและไม่รั่วข้ามรอบ
+const pendingCreateCards = computed<Defect[]>(() => {
+  const mode = store.groupModeOfKey(groupKey.value);
+  return Object.values(store.defectSyncState)
+    .filter((entry) => entry.isCreate && entry.previewDefect && String(entry.roundId) === String(roundId.value))
     .map((entry) => entry.previewDefect!)
-    .filter((p) => store.groupKeyOf(p) === groupKey),
-);
+    .filter((p) => store.groupKeyOf(p, mode) === groupKey.value);
+});
 
 // ── Filter state ──────────────────────────────────────────────
 
@@ -421,9 +428,9 @@ function severityColor(s: string): string {
 // ── Map Defect → DefectDetailCard props ──────────────────────
 
 function toCardData(d: Defect) {
-  const room = d.room?.roomName ?? '-';
-  const subRoom = d.subRoom?.roomName ?? '';
-  const floor = d.floor?.label ?? '-';
+  const room = d.room ? localizedText(d.room.roomName, d.room.roomNameEn) : '-';
+  const subRoom = d.subRoom ? localizedText(d.subRoom.roomName, d.subRoom.roomNameEn) : '';
+  const floor = d.floor ? localizedText(d.floor.label, d.floor.labelEn) : '-';
 
   return {
     defectId: d.defectId,
@@ -444,19 +451,23 @@ function toCardData(d: Defect) {
 
 // ── Navigation ────────────────────────────────────────────────
 
-import ActionFab from '../components/ActionFab.vue';
-const roundId = route.params.roundId as string;
 const onAddDefectClick = () => {
-  const group = store.groupedDefects.find((g) => g.groupKey === groupKey);
-  const defect = group?.defects[0];
+  const group = activeGroup.value;
+  if (groupKey.value.startsWith('room__') && group && group.roomId != null) {
+    void router.push({
+      name: addDefectRoute,
+      params: { roundId: roundId.value },
+      query: {
+        roomId: group.roomId,
+        subRoomId: group.subRoomId ?? '',
+        ...(group.floorId != null ? { floorId: group.floorId } : {}),
+      },
+    });
+    return;
+  }
   void router.push({
     name: addDefectRoute,
-    params: { roundId },
-    query: {
-      roomId: defect?.room?.roomId,
-      subRoomId: defect?.subRoom?.subRoomId ?? '',
-      floorId: defect?.floor?.floorId,
-    },
+    params: { roundId: roundId.value },
   });
 };
 
@@ -464,7 +475,7 @@ const onEditDefectClick = (defect: Defect) => {
   if (defect.status === 'repaired') {
     void router.push({
       name: verifyDefectRoute,
-      params: { roundId },
+      params: { roundId: roundId.value },
       query: {
         defectId: defect.defectId,
       },
@@ -472,7 +483,7 @@ const onEditDefectClick = (defect: Defect) => {
   } else {
     void router.push({
       name: addDefectRoute,
-      params: { roundId },
+      params: { roundId: roundId.value },
       query: {
         defectId: defect.defectId,
       },

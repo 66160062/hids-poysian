@@ -756,6 +756,76 @@ describe('DefectsService', () => {
     expect(result.description).toBe('edited by admin');
   });
 
+  it('should allow super_admin to update a defect on a submitted round', async () => {
+    const defect = {
+      defectId: 11,
+      description: 'old',
+      round: { roundId: 7, status: 'SUBMITTED' },
+    };
+    defectsRepo.findOneOrFail.mockResolvedValue(defect);
+    defectsRepo.save.mockImplementation((value) => value);
+
+    const result = await service.update(
+      11,
+      { description: 'edited by super_admin' },
+      'super_admin',
+    );
+
+    expect(result.description).toBe('edited by super_admin');
+  });
+
+  it('clears subRoom, plan, planX, planY, and locationZone when explicitly set to null on update', async () => {
+    const defect = {
+      defectId: 11,
+      description: 'old',
+      subRoom: { subRoomId: 5 },
+      plan: { planId: 2 },
+      planX: 40,
+      planY: 60,
+      locationZone: 'ผนังฝั่งระเบียง',
+      round: { roundId: 7, status: 'DRAFT' },
+    };
+    defectsRepo.findOneOrFail.mockResolvedValue(defect);
+    defectsRepo.save.mockImplementation((value) => value);
+
+    const result = await service.update(11, {
+      subRoomId: null,
+      planId: null,
+      planX: null,
+      planY: null,
+      locationZone: null,
+    });
+
+    expect(result.subRoom).toBeNull();
+    expect(result.plan).toBeNull();
+    expect(result.planX).toBeNull();
+    expect(result.planY).toBeNull();
+    expect(result.locationZone).toBeNull();
+  });
+
+  it('leaves subRoom and plan fields untouched when omitted (undefined) on update', async () => {
+    const defect = {
+      defectId: 11,
+      description: 'old',
+      subRoom: { subRoomId: 5 },
+      plan: { planId: 2 },
+      planX: 40,
+      planY: 60,
+      locationZone: 'ผนังฝั่งระเบียง',
+      round: { roundId: 7, status: 'DRAFT' },
+    };
+    defectsRepo.findOneOrFail.mockResolvedValue(defect);
+    defectsRepo.save.mockImplementation((value) => value);
+
+    const result = await service.update(11, { severity: 'Major' });
+
+    expect(result.subRoom).toEqual({ subRoomId: 5 });
+    expect(result.plan).toEqual({ planId: 2 });
+    expect(result.planX).toBe(40);
+    expect(result.planY).toBe(60);
+    expect(result.locationZone).toBe('ผนังฝั่งระเบียง');
+  });
+
   it('should allow admin to remove a defect on a submitted round', async () => {
     const defect = {
       defectId: 11,

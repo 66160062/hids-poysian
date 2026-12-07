@@ -37,7 +37,7 @@ type LinkTokenPayload = {
 
 // guard ทุกตัวบน controller นี้ (AuthGuard/DefectAccessGuard) เซ็ต request.user เสมอ
 // role ที่ได้ใช้ตัดสินว่าแก้รอบที่ SUBMITTED ได้ไหม (แอดมินได้ คนอื่นไม่ได้ — ดู DefectsService)
-type RequestWithUser = Request & { user?: { role?: string } };
+type RequestWithUser = Request & { user?: { sub?: number; role?: string } };
 
 // รูปจากมือถือหลังบีบอัดฝั่ง client ไม่เกิน ~1MB เผื่อกรณีส่งต้นฉบับมาตรงๆ ไว้ที่ 15MB
 // (เดิมไม่มี limit ไฟล์ใหญ่แค่ไหนก็ถูกโหลดเข้า memory ทั้งก้อน)
@@ -82,9 +82,16 @@ export class DefectsController {
     @Body() createDefectDto: CreateDefectDto,
     @Req() request: RequestWithUser,
   ) {
+    const authUserId =
+      typeof request.user?.sub === 'number' && request.user.sub > 0
+        ? request.user.sub
+        : undefined;
+    const inspectorId = authUserId ?? createDefectDto.inspectorId;
+
     const defect = await this.defectsService.create(
       {
         ...createDefectDto,
+        ...(inspectorId !== undefined && { inspectorId }),
         imageFileSize: file ? file.size : undefined,
       },
       request.user?.role,
@@ -157,7 +164,8 @@ export class DefectsController {
       this.imageUploader(file),
     );
     this.maybeScheduleRegeneration(defect);
-    return defect;
+    // ตอบกลับรูปร่างเดียวกับ GET /defects/round/:roundId และ POST /defects เพื่อให้ frontend upsert ลง list ได้ทันที
+    return this.defectsService.findListItem(defect.defectId);
   }
 
   @Delete(':id')

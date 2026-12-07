@@ -24,7 +24,12 @@
           <div class="text-body2 text-primary">{{ t('components.inspectionItemCard.itemsCount', { n: groupedData.totalItems }) }}</div>
         </div>
 
-        <q-badge outline color="grey-5" class="text-grey-8 q-py-xs q-px-sm rounded-borders">
+        <q-badge
+          v-if="groupedData.floorLabel"
+          outline
+          color="grey-5"
+          class="text-grey-8 q-py-xs q-px-sm rounded-borders"
+        >
           {{ groupedData.floorLabel }}
         </q-badge>
       </div>

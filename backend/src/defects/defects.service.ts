@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
@@ -156,7 +157,7 @@ export class DefectsService {
   }
 
   private assertRoundEditable(roundStatus: string, role?: string): void {
-    const isAdmin = role === 'admin';
+    const isAdmin = role === 'admin' || role === 'super_admin';
     const lockedStatuses = isAdmin
       ? ADMIN_LOCKED_ROUND_STATUSES
       : LOCKED_ROUND_STATUSES;
@@ -180,6 +181,10 @@ export class DefectsService {
     role?: string,
     uploadImage?: () => Promise<string>,
   ) {
+    if (createDefectDto.inspectorId == null) {
+      throw new BadRequestException('inspectorId is required');
+    }
+
     const [round, subCategories, inspector, room, subRoom] = await Promise.all([
       this.roundsRepo.findOneByOrFail({
         roundId: createDefectDto.roundId,
@@ -346,13 +351,13 @@ export class DefectsService {
         : null;
     }
     if (updateDefectDto.planX !== undefined) {
-      defect.planX = updateDefectDto.planX;
+      defect.planX = updateDefectDto.planX ?? null;
     }
     if (updateDefectDto.planY !== undefined) {
-      defect.planY = updateDefectDto.planY;
+      defect.planY = updateDefectDto.planY ?? null;
     }
     if (updateDefectDto.locationZone !== undefined) {
-      defect.locationZone = updateDefectDto.locationZone;
+      defect.locationZone = updateDefectDto.locationZone ?? null;
     }
 
     if (updateDefectDto.subCategoryIds) {

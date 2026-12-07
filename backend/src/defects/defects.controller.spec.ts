@@ -11,12 +11,20 @@ import { Defect } from './entities/defect.entity';
 
 describe('DefectsController', () => {
   let controller: DefectsController;
-  let defectsService: jest.Mocked<Pick<DefectsService, 'contractorUpdate'>>;
+  let defectsService: jest.Mocked<
+    Pick<
+      DefectsService,
+      'create' | 'update' | 'findListItem' | 'contractorUpdate'
+    >
+  >;
   let storageService: jest.Mocked<Pick<StorageService, 'uploadImage'>>;
   let reportsService: jest.Mocked<Pick<ReportsService, 'scheduleRegeneration'>>;
 
   beforeEach(async () => {
     const serviceMock = {
+      create: jest.fn(),
+      update: jest.fn(),
+      findListItem: jest.fn(),
       contractorUpdate: jest.fn(),
     };
     const storageMock = { uploadImage: jest.fn() };
@@ -130,5 +138,68 @@ describe('DefectsController', () => {
       note: 'Fixed',
       linkPayload: { project_id: 12, role: 'contractor' },
     });
+  });
+
+  it('uses authenticated request.user.sub as inspectorId on create', async () => {
+    defectsService.create.mockResolvedValue({
+      defectId: 42,
+      round: { roundId: 9, inspectedAt: null },
+    } as never);
+    defectsService.findListItem.mockResolvedValue({
+      defectId: 42,
+      roundDefectNumber: 1,
+    } as never);
+
+    const res = await controller.create(
+      undefined as unknown as Express.Multer.File,
+      {
+        roundId: 9,
+        roomId: 1,
+        floorId: 2,
+        subCategoryIds: [3],
+        severity: 'Minor',
+      },
+      { user: { sub: 17, role: 'inspector' } } as never,
+    );
+
+    expect(defectsService.create).toHaveBeenCalledWith(
+      expect.objectContaining({ inspectorId: 17 }),
+      'inspector',
+      undefined,
+    );
+    expect(defectsService.findListItem).toHaveBeenCalledWith(42);
+    expect(res).toEqual({ defectId: 42, roundDefectNumber: 1 });
+  });
+
+  it('returns the full populated list item on PATCH /defects/:id', async () => {
+    const fullItem = {
+      defectId: 15,
+      roundDefectNumber: 4,
+      room: { roomId: 1, roomName: 'ห้องนอน 1' },
+      subRoom: null,
+      floor: { floorId: 2, label: 'ชั้น 2' },
+    };
+    defectsService.update.mockResolvedValue({
+      defectId: 15,
+      round: { roundId: 9, inspectedAt: new Date('2026-01-01T00:00:00Z') },
+    } as never);
+    defectsService.findListItem.mockResolvedValue(fullItem as never);
+
+    const res = await controller.update(
+      15,
+      undefined as unknown as Express.Multer.File,
+      { subRoomId: null, planId: null },
+      { user: { sub: 5, role: 'admin' } } as never,
+    );
+
+    expect(defectsService.update).toHaveBeenCalledWith(
+      15,
+      { subRoomId: null, planId: null },
+      'admin',
+      undefined,
+    );
+    expect(reportsService.scheduleRegeneration).toHaveBeenCalledWith(9);
+    expect(defectsService.findListItem).toHaveBeenCalledWith(15);
+    expect(res).toBe(fullItem);
   });
 });

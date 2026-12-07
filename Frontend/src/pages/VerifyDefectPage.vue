@@ -89,6 +89,8 @@ import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { useInspectionStore } from 'src/stores/useInspection';
 import { useRoundLock } from 'src/composables/useRoundLock';
+import { useInspectionRoutes } from 'src/composables/useInspectionRoutes';
+import { localizedText } from 'src/composables/useLocalizedField';
 import { api } from 'src/boot/axios';
 import { useQuasar } from 'quasar';
 import type { Defect } from 'src/models';
@@ -107,6 +109,7 @@ const $q = useQuasar();
 const roundId = route.params.roundId as string;
 const defectId = Number(route.query.defectId);
 const { isLocked, fetchLockState } = useRoundLock(roundId);
+const { addDefectRoute } = useInspectionRoutes();
 void fetchLockState();
 
 const defect = ref<Defect | null>(null);
@@ -124,9 +127,9 @@ const contractorNoteDisplay = computed(() => {
 const locationLabel = computed(() => {
   if (!defect.value) return '-';
   const d = defect.value;
-  const room = d.room?.roomName ?? '-';
-  const subRoom = d.subRoom?.roomName ?? '';
-  const floor = d.floor?.label ?? '-';
+  const room = d.room ? localizedText(d.room.roomName, d.room.roomNameEn) : '-';
+  const subRoom = d.subRoom ? localizedText(d.subRoom.roomName, d.subRoom.roomNameEn) : '';
+  const floor = d.floor ? localizedText(d.floor.label, d.floor.labelEn) : '-';
   return formatLocation([room, subRoom, floor]);
 });
 
@@ -152,7 +155,7 @@ const handleBack = () => {
 
 const handleFail = () => {
   void router.replace({
-    name: 'addDefect',
+    name: addDefectRoute,
     params: { roundId },
     query: {
       defectId,

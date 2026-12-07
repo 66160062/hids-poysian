@@ -155,6 +155,7 @@
 import { onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { storeToRefs } from 'pinia'
 import { useContractorRepair } from 'src/stores/useContractormain'
 import { useLinkAccess } from 'src/stores/useLinkAccess'
 import { useQuasar } from 'quasar'
@@ -166,7 +167,9 @@ const repairSpinner = createIconSpinner('construction')
 const route = useRoute()
 const { t } = useI18n()
 const { hasLinkAccess, projectId, linkToken } = useLinkAccess()
-const { search, stats, error, filteredRooms, tagColor, fetchRepairData, goToDefectList, goToAllDefects } = useContractorRepair()
+const store = useContractorRepair()
+const { search, stats, error, filteredRooms } = storeToRefs(store)
+const { tagColor, fetchRepairData, goToDefectList, goToAllDefects } = store
 
 function getJobId(): number | null {
   // ลิงก์ผู้รับเหมาที่ verify แล้วต้องยึด jobId จาก token เสมอ ห้ามให้ query string ทับ
