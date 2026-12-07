@@ -57,7 +57,11 @@ describe('ReportsService', () => {
   };
   let defectRepo: { find: jest.Mock };
   let summaryItemRepo: { find: jest.Mock };
-  let storageService: { uploadPdf: jest.Mock; deleteFile: jest.Mock };
+  let storageService: {
+    uploadPdf: jest.Mock;
+    deleteFile: jest.Mock;
+    ensureThumbnail: jest.Mock;
+  };
   let jwtService: { sign: jest.Mock };
   let activityLogsService: { logForRound: jest.Mock };
   let aiSummaryService: { generateIfChanged: jest.Mock };
@@ -79,6 +83,7 @@ describe('ReportsService', () => {
         .fn()
         .mockResolvedValue('https://example.com/reports/new.pdf'),
       deleteFile: jest.fn(),
+      ensureThumbnail: jest.fn((url: string) => Promise.resolve(url)),
     };
     jwtService = { sign: jest.fn().mockReturnValue('system-token') };
     activityLogsService = { logForRound: jest.fn() };
@@ -396,24 +401,79 @@ describe('ReportsService', () => {
       expect(regenerateSpy).toHaveBeenCalledTimes(1);
     });
 
-    // บั๊กที่เจอจากการใช้งานจริง: หน้ารายงาน poll endpoint นี้ทุก 8 วินาทีตอน banner ขึ้น
-    // (ดู checkReportFreshness ใน DefectReport.vue) ถ้าฝั่งอ่านไปรีเซ็ต debounce 30 วิของฝั่งเขียน
-    // นัด render จะถูกดันออกไปทุกครั้งที่ poll จนไม่เริ่มสักที — หน้าที่รอไฟล์ใหม่กลายเป็นตัวถ่วงเอง
-    it('does not restart or multiply the render on every 8-second poll', async () => {
+    it('flushes a pending 30s write debounce immediately when a user reads the report', async () => {
       jest.useFakeTimers();
       roundRepo.findOneBy.mockResolvedValue({
+        lastPdfUrl: null,
+        lastPdfGeneratedAt: null,
+        lastPdfHash: null,
+      });
+
+      service.scheduleRegeneration(1);
+      expect(regenerateSpy).not.toHaveBeenCalled();
+
+      await service.getCachedReportUrl(1);
+      expect(regenerateSpy).toHaveBeenCalledTimes(1);
+
+      // timer เดิมต้องถูกยกเลิกแล้ว ไม่ยิงซ้ำตอนครบ 30 วิ
+      jest.advanceTimersByTime(30_000);
+      expect(regenerateSpy).toHaveBeenCalledTimes(1);
+      jest.useRealTimers();
+    });
+
+    // ขณะ render กำลังวิ่งอยู่ (inFlight) การ poll ถี่ๆ ต้องไม่ยิงซ้ำและไม่รัน query คำนวณ hash ซ้ำ
+    it('does not restart or recompute hashes while a render is already in flight', async () => {
+      regenerateSpy.mockRestore();
+      let finishRender!: (v: Buffer) => void;
+      const mockPage = createMockPage();
+      mockPage.pdf.mockReturnValue(
+        new Promise<Buffer>((resolve) => {
+          finishRender = resolve;
+        }),
+      );
+      launchMock.mockResolvedValue(createMockBrowser(mockPage));
+      roundRepo.findOneBy.mockResolvedValue({
+        roundId: 1,
         lastPdfUrl: 'https://example.com/reports/cached.pdf',
         lastPdfGeneratedAt: new Date('2026-01-01T00:00:00Z'),
         lastPdfHash: 'stale-hash',
       });
+      roundRepo.findOneByOrFail.mockResolvedValue({ roundId: 1 });
+      roundRepo.save.mockImplementation((value: unknown) => value);
+
+      const firstRender = service.regenerateIfChanged(1);
+      await new Promise((r) => setImmediate(r));
+      defectRepo.find.mockClear();
 
       for (let i = 0; i < 4; i += 1) {
-        await service.getCachedReportUrl(1);
-        jest.advanceTimersByTime(8_000);
+        const res = await service.getCachedReportUrl(1);
+        expect(res.isStale).toBe(true);
       }
 
-      expect(regenerateSpy).toHaveBeenCalledTimes(1);
-      jest.useRealTimers();
+      // ระหว่าง inFlight ต้อง short-circuit ไม่ยิง defectRepo.find เพื่อคำนวณ hash ซ้ำ
+      expect(defectRepo.find).not.toHaveBeenCalled();
+
+      finishRender(Buffer.from('pdf-bytes'));
+      await firstRender;
+    });
+
+    // รอบที่เพิ่งอนุมัติแต่ยังไม่มี cachedUrl (email approval กำลัง render อยู่) ต้องยังคืน isStale=true และสั่ง render
+    it('keeps polling and queues regeneration when an approved round has no cached pdf yet', async () => {
+      roundRepo.findOneBy.mockResolvedValue({
+        status: 'APPROVED',
+        lastPdfUrl: null,
+        lastPdfGeneratedAt: null,
+        lastPdfHash: null,
+      });
+
+      await expect(service.getCachedReportUrl(1)).resolves.toEqual({
+        url: null,
+        generatedAt: null,
+        isStale: true,
+      });
+      expect(regenerateSpy).toHaveBeenCalledWith(1, 'th-TH', {
+        allowApproved: true,
+      });
     });
 
     // แบบสรุปการตรวจยังแก้ได้หลังอนุมัติ (ไม่มี guard ตามสถานะเหมือน defect) — ห้ามให้การแก้ตรงนั้น
@@ -572,9 +632,126 @@ describe('ReportsService', () => {
 
       await service.regenerateIfChanged(1, 'en-US');
 
-      const [[visited]] = mockPage.goto.mock.calls as string[][];
+      const [[visited, gotoOptions]] = mockPage.goto.mock.calls as [
+        [string, { waitUntil: string }],
+      ];
       expect(visited).toContain('lang=en-US');
       expect(visited).toContain('generatedAt=');
+      expect(gotoOptions.waitUntil).toBe('domcontentloaded');
+      expect(aiSummaryService.generateIfChanged).toHaveBeenCalledWith(
+        1,
+        expect.any(String),
+        'en-US',
+      );
+    });
+
+    it('warms defect/summary thumbs at 720px and cover/plan thumbs at 1200px and injects __REPORT_THUMB_MAP__', async () => {
+      const defectImg =
+        'https://project.supabase.co/storage/v1/object/public/hids-uploads/defects/d1.webp';
+      const summaryImg =
+        'https://project.supabase.co/storage/v1/object/public/hids-uploads/summary/s1.webp';
+      const coverImg =
+        'https://project.supabase.co/storage/v1/object/public/hids-uploads/jobs/cover.webp';
+      const planImg =
+        'https://project.supabase.co/storage/v1/object/public/hids-uploads/plans/p1.webp';
+
+      defectRepo.find.mockResolvedValue([
+        {
+          defectId: 1,
+          updatedAt: new Date('2026-01-01T00:00:00Z'),
+          imageUrl: defectImg,
+        },
+      ]);
+      summaryItemRepo.find.mockResolvedValue([
+        {
+          itemId: 2,
+          photoUrl: summaryImg,
+          template: { templateId: 1 },
+          option: null,
+        },
+      ]);
+      roundRepo.findOne.mockResolvedValue({
+        roundId: 1,
+        job: {
+          projectImageUrl: coverImg,
+          housePlans: [{ imageUrl: planImg }],
+        },
+      });
+      roundRepo.findOneBy.mockResolvedValue({
+        roundId: 1,
+        roundNumber: 1,
+        lastPdfHash: 'stale-hash',
+        lastPdfUrl: null,
+      });
+      roundRepo.findOneByOrFail.mockResolvedValue({ roundId: 1 });
+      roundRepo.save.mockImplementation((value: unknown) => value);
+      storageService.ensureThumbnail.mockImplementation(
+        (url: string, width: number) =>
+          Promise.resolve(`${url}?thumb=${width}`),
+      );
+
+      const mockPage = createMockPage();
+      launchMock.mockResolvedValue(createMockBrowser(mockPage));
+
+      await service.regenerateIfChanged(1, 'th-TH');
+
+      expect(storageService.ensureThumbnail).toHaveBeenCalledWith(
+        defectImg,
+        720,
+      );
+      expect(storageService.ensureThumbnail).toHaveBeenCalledWith(
+        summaryImg,
+        720,
+      );
+      expect(storageService.ensureThumbnail).toHaveBeenCalledWith(
+        coverImg,
+        1200,
+      );
+      expect(storageService.ensureThumbnail).toHaveBeenCalledWith(
+        planImg,
+        1200,
+      );
+      expect(mockPage.evaluateOnNewDocument).toHaveBeenCalledWith(
+        expect.any(Function),
+        'system-token',
+        {
+          [defectImg]: `${defectImg}?thumb=720`,
+          [summaryImg]: `${summaryImg}?thumb=720`,
+          [coverImg]: `${coverImg}?thumb=1200`,
+          [planImg]: `${planImg}?thumb=1200`,
+        },
+      );
+    });
+
+    it('omits legacy relative or unchanged urls from __REPORT_THUMB_MAP__', async () => {
+      const legacyImg = '/uploads/defects/legacy.jpg';
+      defectRepo.find.mockResolvedValue([
+        {
+          defectId: 1,
+          updatedAt: new Date('2026-01-01T00:00:00Z'),
+          imageUrl: legacyImg,
+        },
+      ]);
+      roundRepo.findOneBy.mockResolvedValue({
+        roundId: 1,
+        roundNumber: 1,
+        lastPdfHash: 'stale-hash',
+        lastPdfUrl: null,
+      });
+      roundRepo.findOneByOrFail.mockResolvedValue({ roundId: 1 });
+      roundRepo.save.mockImplementation((value: unknown) => value);
+      storageService.ensureThumbnail.mockResolvedValue(legacyImg);
+
+      const mockPage = createMockPage();
+      launchMock.mockResolvedValue(createMockBrowser(mockPage));
+
+      await service.regenerateIfChanged(1, 'th-TH');
+
+      expect(mockPage.evaluateOnNewDocument).toHaveBeenCalledWith(
+        expect.any(Function),
+        'system-token',
+        {},
+      );
     });
 
     it('fills in missing note translations only before rendering the English pdf', async () => {
@@ -841,6 +1018,60 @@ describe('ReportsService', () => {
       }
 
       expect(spy).toHaveBeenCalled();
+      jest.useRealTimers();
+    });
+
+    it('re-queues one follow-up regeneration when an edit arrives while a render is in flight', async () => {
+      let finishFirstPdf!: (v: Buffer) => void;
+      const mockPage = createMockPage();
+      mockPage.pdf
+        .mockReturnValueOnce(
+          new Promise<Buffer>((resolve) => {
+            finishFirstPdf = resolve;
+          }),
+        )
+        .mockResolvedValueOnce(Buffer.from('pdf-bytes-2'));
+      launchMock.mockResolvedValue(createMockBrowser(mockPage));
+      roundRepo.findOneBy.mockResolvedValue({
+        roundId: 1,
+        roundNumber: 1,
+        lastPdfHash: 'stale-hash',
+        lastPdfUrl: null,
+      });
+      roundRepo.findOneByOrFail.mockResolvedValue({ roundId: 1 });
+      roundRepo.save.mockImplementation((value: unknown) => value);
+
+      const firstRender = service.regenerateIfChanged(1);
+      await new Promise((r) => setImmediate(r));
+
+      // มีการแก้ไขเข้ามาระหว่าง render รอบแรกยังวิ่งอยู่
+      service.scheduleRegeneration(1);
+
+      finishFirstPdf(Buffer.from('pdf-bytes-1'));
+      await firstRender;
+      await new Promise((r) => setImmediate(r));
+      await new Promise((r) => setImmediate(r));
+
+      expect(storageService.uploadPdf).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('triggerRegenerationNow', () => {
+    it('cancels any pending debounce and starts regeneration immediately', () => {
+      jest.useFakeTimers();
+      const spy = jest
+        .spyOn(service, 'regenerateIfChanged')
+        .mockResolvedValue(null);
+
+      service.scheduleRegeneration(1);
+      expect(spy).not.toHaveBeenCalled();
+
+      service.triggerRegenerationNow(1);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy).toHaveBeenCalledWith(1, 'th-TH');
+
+      jest.advanceTimersByTime(30_000);
+      expect(spy).toHaveBeenCalledTimes(1);
       jest.useRealTimers();
     });
   });

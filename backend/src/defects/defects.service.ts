@@ -522,6 +522,12 @@ export class DefectsService {
     return this.defectsRepo.remove(defect);
   }
 
+  // เช็กว่า imageUrl นี้ไม่มี defect ตัวอื่น (เช่นรอบที่ clone มา) ใช้งานอยู่แล้ว เพื่อลบไฟล์/รูปย่อได้อย่างปลอดภัย
+  async isImageUrlUnused(imageUrl: string): Promise<boolean> {
+    const remaining = await this.defectsRepo.count({ where: { imageUrl } });
+    return remaining === 0;
+  }
+
   // ไม่ join 'round' เพราะทุกแถวเป็นรอบเดียวกัน (เดิมแถว round ทั้งแถว รวม token ลูกค้า/ช่าง
   // และข้อความ AI ถูกส่งซ้ำในทุก defect) frontend ไม่ได้อ่าน defect.round จาก list นี้
   private static readonly LIST_RELATIONS = [

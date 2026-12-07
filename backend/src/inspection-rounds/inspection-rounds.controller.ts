@@ -101,17 +101,17 @@ export class InspectionRoundsController {
   @UseGuards(RoundAccessGuard)
   async confirmInspection(@Param('id') id: string) {
     const round = await this.inspectionRoundsService.confirmInspection(+id);
-    this.reportsService.scheduleRegeneration(+id);
+    this.reportsService.triggerRegenerationNow(+id);
     return round;
   }
 
-  // แบบสรุปการตรวจขึ้นเป็นหน้าสรุปในเล่มรายงานด้วย (ดู ReportsService.computeDataHash) — ปกติ item
-  // แต่ละตัวสั่ง regenerate มาตั้งแต่ตอนกรอกแล้ว (ดู InspectionSummaryItemsController) ตรงนี้เป็นตาข่ายกันตกอีกชั้น
+  // แบบสรุปการตรวจขึ้นเป็นหน้าสรุปในเล่มรายงานด้วย (ดู ReportsService.computeDataHash) — สั่ง render ทันที
+  // แทนที่จะรอ debounce 30 วิ เพราะผู้ใช้กดยืนยันเสร็จสิ้นแล้ว
   @Patch(':id/confirm-summary')
   @UseGuards(RoundAccessGuard)
   async confirmSummary(@Param('id') id: string) {
     const round = await this.inspectionRoundsService.confirmSummary(+id);
-    this.reportsService.scheduleRegeneration(+id);
+    this.reportsService.triggerRegenerationNow(+id);
     return round;
   }
 

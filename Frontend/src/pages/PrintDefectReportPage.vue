@@ -55,12 +55,21 @@ async function waitForImages() {
         ? Promise.resolve()
         : new Promise<void>((resolve) => {
             const done = () => resolve();
-            img.addEventListener('load', done);
-            img.addEventListener('error', done);
+            img.addEventListener('load', done, { once: true });
+            img.addEventListener('error', done, { once: true });
             setTimeout(done, IMAGE_TIMEOUT_MS);
           }),
     ),
   );
+}
+
+// Puppeteer เปิดหน้านี้ด้วย waitUntil: 'domcontentloaded' — ต้องรอฟอนต์เว็บไทยโหลดครบก่อนจับภาพ PDF
+async function waitForFonts() {
+  if (!('fonts' in document) || !document.fonts) return;
+  await Promise.race([
+    document.fonts.ready.catch(() => undefined),
+    new Promise<void>((resolve) => setTimeout(resolve, IMAGE_TIMEOUT_MS)),
+  ]);
 }
 
 onMounted(async () => {
@@ -83,7 +92,7 @@ onMounted(async () => {
     summaryItems.value = summaryRes.data as InspectionSummaryItem[];
 
     await nextTick();
-    await waitForImages();
+    await Promise.all([waitForImages(), waitForFonts()]);
     ready.value = true;
   } catch (error) {
     // บอก Puppeteer ว่าพังเพราะอะไร ผ่าน attribute บน DOM — ไม่งั้น backend จะได้แค่

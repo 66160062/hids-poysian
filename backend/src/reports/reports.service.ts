@@ -13,7 +13,11 @@ import type { Browser } from 'puppeteer';
 import { InspectionRound } from 'src/inspection-rounds/entities/inspection-round.entity';
 import { Defect } from 'src/defects/entities/defect.entity';
 import { InspectionSummaryItem } from 'src/inspection-summary-items/entities/inspection-summary-item.entity';
-import { StorageService } from 'src/storage/storage.service';
+import {
+  REPORT_ITEM_THUMB_WIDTH,
+  REPORT_PLAN_THUMB_WIDTH,
+  StorageService,
+} from 'src/storage/storage.service';
 import { ActivityLogsService } from 'src/activity-logs/activity-logs.service';
 import { ActivityLogType } from 'src/activity-logs/entities/activity-log.entity';
 import { AiSummaryService } from 'src/ai-summary/ai-summary.service';
@@ -24,6 +28,8 @@ const DEBOUNCE_MS = 30_000;
 // เพดานเวลารอนับจากครั้งแรกที่ schedule — กันเคสที่มีคนแก้ถี่กว่า DEBOUNCE_MS ต่อเนื่อง
 // แล้ว timer ถูกรีเซ็ตไม่รู้จบจน PDF ไม่ถูก render สักที
 const MAX_DEBOUNCE_WAIT_MS = 120_000;
+// ช่วงพักก่อนลอง render ใหม่จากฝั่งอ่าน (GET /:id/report) หลังเคย trigger ไปแล้วและอาจล้มเหลวชั่วคราว
+const READ_RETRY_COOLDOWN_MS = 5_000;
 // debounce timer อยู่ใน memory ล้วน หายได้หลายทาง (server restart กลางคัน, render รอบนั้นพัง) — sweep
 // เก็บตกรอบที่ข้อมูลเปลี่ยนแล้วแต่ PDF ยังไม่ตาม ให้กลับมา consistent เองโดยไม่ต้องรอให้มีคนแก้ defect ซ้ำ
 const SWEEP_INTERVAL_MS = 5 * 60_000;
@@ -35,21 +41,13 @@ const SWEEP_MAX_PER_RUN = 3;
 const SWEEP_RETRY_AFTER_MS = 30 * 60_000;
 const REPORT_ROOT_SELECTOR = '[data-report-ready]';
 
-// ความกว้างรูปย่อที่หน้ารายงานขอใช้ — ต้องตรงกับที่ resolveImageUrl ใน DefectReport.vue ส่งมา
-// ไม่งั้น warm ไว้แล้วก็ไม่ถูกใช้ แล้วหน้า print จะไปย่อเองตอนโหลดซึ่งช้ากว่ามาก
-// เล่มที่ defect ไม่เกิน HIGH_QUALITY_MAX_DEFECTS ใช้รูปย่อ 900px (คมกว่า) เล่มใหญ่ใช้ 600px กัน PDF ทะลุเพดานอัปโหลด
-// ต้องตรงกับ defectThumbWidth ใน DefectReport.vue
-const HIGH_QUALITY_MAX_DEFECTS = 40;
-const DEFECT_THUMB_WIDTH_HIGH = 900;
-const DEFECT_THUMB_WIDTH_COMPACT = 600;
-const SUMMARY_THUMB_WIDTH = 400;
-
-export function defectThumbWidthFor(defectCount: number): number {
-  return defectCount <= HIGH_QUALITY_MAX_DEFECTS
-    ? DEFECT_THUMB_WIDTH_HIGH
-    : DEFECT_THUMB_WIDTH_COMPACT;
+// ใช้ความกว้างรูปย่อ 720px แบบเดียวทุกเล่มสำหรับรูป defect และรูปหลักฐานแบบสรุป (ตัดปัญหา cache หลุดตอนข้าม 40 จุด)
+// ต้องตรงกับ REPORT_ITEM_THUMB_WIDTH ใน DefectReport.vue และ StorageService
+export function defectThumbWidthFor(defectCount?: number): number {
+  void defectCount;
+  return REPORT_ITEM_THUMB_WIDTH;
 }
-const THUMB_WARM_CONCURRENCY = 6;
+const THUMB_WARM_CONCURRENCY = 4;
 
 export type ReportLocale = 'th-TH' | 'en-US';
 
@@ -62,6 +60,12 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
   // ถ้าไม่กัน ทั้งสองฝั่งจะอ่าน previousUrl ค่าเดียวกันแล้วต่างคนต่าง upload — ไฟล์ของฝั่งที่เซฟทีหลัง
   // กลายเป็นขยะค้างใน storage ที่ไม่มีใครลบ และ entity ที่ save ทับกันก็เสี่ยงล้างค่าของอีกฝั่ง
   private readonly inFlight = new Map<string, Promise<string | null>>();
+  // ถ้ามีการแก้ข้อมูลหรือสั่ง render เข้ามาระหว่างที่รอบเดียวกันกำลัง render ค้างอยู่ — จดไว้รันตามอีก 1 รอบหลังจบ
+  // เพื่อไม่ให้เหลือ PDF ล้าหลังข้อมูลล่าสุด
+  private readonly pendingAfterInFlight = new Map<
+    string,
+    { roundId: number; locale: ReportLocale; allowApproved?: boolean }
+  >();
   // เวลาที่ฝั่งอ่านสั่ง render ครั้งล่าสุด ใช้หน่วงการลองใหม่เวลา render พังซ้ำๆ (ดู ensureRegenerationQueued)
   private readonly lastReadTriggerAt = new Map<string, number>();
   // roundId -> เวลาที่ sweep สร้างไม่สำเร็จครั้งล่าสุด (ดู sweepStaleRounds)
@@ -105,6 +109,7 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
     for (const timer of this.debounceTimers.values()) clearTimeout(timer);
     this.debounceTimers.clear();
     this.debounceStartedAt.clear();
+    this.pendingAfterInFlight.clear();
     this.lastReadTriggerAt.clear();
     this.sweepFailedAt.clear();
 
@@ -126,6 +131,11 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
   // (ดู InspectionSummaryItemsController) — fire-and-forget ไม่บล็อก request
   scheduleRegeneration(roundId: number, locale: ReportLocale = 'th-TH'): void {
     const key = this.cacheKey(roundId, locale);
+    if (this.inFlight.has(key)) {
+      this.pendingAfterInFlight.set(key, { roundId, locale });
+      return;
+    }
+
     const existing = this.debounceTimers.get(key);
     const startedAt = this.debounceStartedAt.get(key);
 
@@ -156,29 +166,56 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
     this.debounceTimers.set(key, timer);
   }
 
-  // สำหรับ "ฝั่งอ่าน" โดยเฉพาะ — หน้ารายงาน poll endpoint นี้ทุก 8 วินาทีตอนขึ้น banner ว่าข้อมูลเปลี่ยน
-  // (ดู checkReportFreshness ใน DefectReport.vue) ถ้าใช้ scheduleRegeneration ซึ่งรีเซ็ตนาฬิกาทุกครั้ง
-  // ที่ถูกเรียก การ poll ถี่กว่า DEBOUNCE_MS จะดันนัด render ออกไปเรื่อยๆ จนไม่เริ่มสักที —
-  // กลายเป็นว่าหน้าที่รอไฟล์ใหม่คือตัวที่ถ่วงไม่ให้มันถูกสร้าง
-  //
-  // debounce มีไว้รวบ burst ของ "การเขียน" (แก้ defect รัวๆ) ส่วนการอ่านมาเป็นจังหวะคงที่และข้อมูล
-  // ก็ stale ไปแล้ว ไม่มี burst ให้รวบ จึงเริ่ม render ได้เลย แล้วปล่อยให้ in-flight lock กันงานซ้อนแทน
+  // ใช้ตอนผู้ใช้กด "เสร็จสิ้น" อย่างชัดเจน (confirmInspection / confirmSummary) — ไม่มี burst ให้รอ debounce
+  // ล้าง debounce เดิมแล้วเริ่ม render ทันทีแบบ fire-and-forget (ถ้ากำลัง render อยู่ให้ต่อคิวอีก 1 รอบหลังจบ)
+  triggerRegenerationNow(
+    roundId: number,
+    locale: ReportLocale = 'th-TH',
+  ): void {
+    const key = this.cacheKey(roundId, locale);
+    this.cancelPending(roundId, locale);
+    if (this.inFlight.has(key)) {
+      this.pendingAfterInFlight.set(key, { roundId, locale });
+      return;
+    }
+    this.regenerateIfChanged(roundId, locale).catch((error: unknown) => {
+      this.logger.error(
+        `สร้างรายงาน PDF สำหรับรอบตรวจ ${roundId} (${locale}) ไม่สำเร็จ`,
+        error instanceof Error ? error.stack : String(error),
+      );
+    });
+  }
+
+  // สำหรับ "ฝั่งอ่าน" โดยเฉพาะ — หน้ารายงาน poll endpoint นี้ขณะรอไฟล์
+  // ถ้ามี debounce 30 วิค้างอยู่จากการแก้ข้อมูลก่อนหน้า ให้ flush ทันทีเพราะผู้ใช้เปิดรอรายงานอยู่แล้ว
+  // ส่วนการกันงานซ้อนใช้ inFlight และพัก retry ช่วงสั้น (READ_RETRY_COOLDOWN_MS) กันยิงรัวเวลา render พัง
   private ensureRegenerationQueued(
     roundId: number,
     locale: ReportLocale,
+    options?: { allowApproved?: boolean },
   ): void {
     const key = this.cacheKey(roundId, locale);
-    // มีคิวรออยู่จากการแก้ข้อมูล หรือกำลัง render อยู่แล้ว ปล่อยให้ตัวนั้นทำงานไป
-    if (this.debounceTimers.has(key) || this.inFlight.has(key)) return;
+    if (this.inFlight.has(key)) return;
 
-    // กันยิงรัวเวลา render พังซ้ำๆ — ถ้าไม่คุม การ poll ทุก 8 วิจะสั่ง render ใหม่ทุก 8 วิไม่จบ
-    const lastAttempt = this.lastReadTriggerAt.get(key);
-    if (lastAttempt !== undefined && Date.now() - lastAttempt < DEBOUNCE_MS) {
-      return;
+    const hadPendingDebounce = this.debounceTimers.has(key);
+    if (hadPendingDebounce) {
+      this.cancelPending(roundId, locale);
+    } else {
+      // กันยิงรัวเวลา render พังซ้ำๆ แต่ไม่ให้นานถึง 30 วิเพื่อให้ผู้ใช้ฟื้นตัวเร็วหลัง error ชั่วคราว
+      const lastAttempt = this.lastReadTriggerAt.get(key);
+      if (
+        lastAttempt !== undefined &&
+        Date.now() - lastAttempt < READ_RETRY_COOLDOWN_MS
+      ) {
+        return;
+      }
     }
     this.lastReadTriggerAt.set(key, Date.now());
 
-    this.regenerateIfChanged(roundId, locale).catch((error: unknown) => {
+    const run = options
+      ? this.regenerateIfChanged(roundId, locale, options)
+      : this.regenerateIfChanged(roundId, locale);
+    run.catch((error: unknown) => {
       this.logger.error(
         `สร้างรายงาน PDF สำหรับรอบตรวจ ${roundId} (${locale}) ไม่สำเร็จ`,
         error instanceof Error ? error.stack : String(error),
@@ -235,13 +272,35 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
       ? round.lastPdfGeneratedAtEn
       : round.lastPdfGeneratedAt;
 
-    // รายงานที่อนุมัติแล้วถือว่าจบแล้ว — ไฟล์ที่ส่งถึงลูกค้าคือฉบับจริง ไม่ต้อง render ทับและไม่ต้อง
-    // ขึ้นธงว่าเก่ากว่าข้อมูล (ดู runRegeneration)
+    const key = this.cacheKey(roundId, locale);
+    const isInFlight = this.inFlight.has(key);
+
+    // รายงานที่อนุมัติแล้วและมีไฟล์แคชอยู่แล้วถือว่าจบแล้ว — ไม่ render ทับและไม่ขึ้นธงว่า stale
+    // แต่ถ้าเพิ่งอนุมัติแล้วไฟล์ยังไม่เสร็จ (cachedUrl ยังว่าง) ต้องให้ UI poll รอจนไฟล์สร้างเสร็จ
     if (round.status === 'APPROVED') {
+      if (cachedUrl) {
+        return {
+          url: cachedUrl,
+          generatedAt: generatedAt ?? null,
+          isStale: false,
+        };
+      }
+      if (!isInFlight) {
+        this.ensureRegenerationQueued(roundId, locale, { allowApproved: true });
+      }
+      return {
+        url: null,
+        generatedAt: generatedAt ?? null,
+        isStale: true,
+      };
+    }
+
+    // กำลัง render อยู่แล้ว ข้ามการ query คำนวณ hash ซ้ำทุกครั้งที่ UI poll
+    if (isInFlight) {
       return {
         url: cachedUrl ?? null,
         generatedAt: generatedAt ?? null,
-        isStale: false,
+        isStale: true,
       };
     }
 
@@ -301,6 +360,18 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
 
     const task = this.runRegeneration(roundId, locale, options).finally(() => {
       this.inFlight.delete(key);
+      const queued = this.pendingAfterInFlight.get(key);
+      if (queued) {
+        this.pendingAfterInFlight.delete(key);
+        void this.regenerateIfChanged(queued.roundId, queued.locale, {
+          ...(queued.allowApproved ? { allowApproved: true } : {}),
+        }).catch((error: unknown) => {
+          this.logger.error(
+            `สร้างรายงาน PDF รอบตามหลังสำหรับรอบตรวจ ${queued.roundId} (${queued.locale}) ไม่สำเร็จ`,
+            error instanceof Error ? error.stack : String(error),
+          );
+        });
+      }
     });
     this.inFlight.set(key, task);
     return task;
@@ -363,25 +434,28 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
       `รอบตรวจ ${roundId} (${locale}): ข้อมูลเปลี่ยน เริ่มสร้างรายงาน PDF ใหม่`,
     );
 
-    // สร้าง % ความสมบูรณ์ + สรุป AI ท้ายเล่มก่อน render เพื่อให้หน้า print มีข้อมูลพร้อมตอน Puppeteer จับภาพ
-    // ใช้ baseHash เพื่อข้ามการเรียก LLM ซ้ำเวลาข้อมูลไม่เปลี่ยน — ใช้ตัวเดียวกันทั้งสอง locale
-    // เพราะ AI summary สร้างทั้งฉบับไทยและอังกฤษพร้อมกัน (hash แยกภาษาเก็บอยู่ในรอบตรวจ ดู AiSummaryService)
-    try {
-      await this.aiSummaryService.generateIfChanged(roundId, baseHash);
-    } catch (error) {
-      this.logger.error(
-        `รอบตรวจ ${roundId}: สร้าง AI summary ไม่สำเร็จ (ไม่กระทบการสร้าง PDF)`,
-        error instanceof Error ? error.stack : String(error),
-      );
-    }
-
-    // เวลาที่จะประทับในตัว PDF ส่งผ่าน query ให้หน้า print ตรงๆ ไม่ต้องเซฟลง DB ก่อน render
-    // (ของเดิมเซฟก่อนแล้วไม่ rollback ตอน render พัง ทำให้ไฟล์เก่าติดป้ายเวลาใหม่ และหน้า print
-    // อ่านคอลัมน์ฝั่งไทยเสมอ ทำให้ PDF อังกฤษโชว์เวลาของไฟล์ไทย)
-    await this.warmThumbnails(roundId);
+    // รันงานเตรียมความพร้อม 3 อย่างขนานกัน: สรุป AI (เฉพาะภาษาที่กำลัง render — อีกภาษาทำเบื้องหลัง),
+    // ย่อรูปเตรียม thumbMap, และเปิด Chromium ล่วงหน้า เพื่อลดเวลารอก่อน Puppeteer เริ่มจับภาพ
+    const [, thumbMap] = await Promise.all([
+      this.aiSummaryService
+        .generateIfChanged(roundId, baseHash, locale)
+        .catch((error: unknown) => {
+          this.logger.error(
+            `รอบตรวจ ${roundId}: สร้าง AI summary ไม่สำเร็จ (ไม่กระทบการสร้าง PDF)`,
+            error instanceof Error ? error.stack : String(error),
+          );
+        }),
+      this.warmThumbnails(roundId),
+      this.getBrowser().catch(() => undefined),
+    ]);
 
     const generatedAt = new Date();
-    const pdfBuffer = await this.renderReportPdf(roundId, locale, generatedAt);
+    const pdfBuffer = await this.renderReportPdf(
+      roundId,
+      locale,
+      generatedAt,
+      thumbMap,
+    );
     const url = await this.storageService.uploadPdf(pdfBuffer, 'reports');
 
     // fetch ใหม่หลัง AI summary เพราะ generateIfChanged เซฟลง DB แยกจาก object `round` ที่ถืออยู่ —
@@ -421,11 +495,13 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
     return url;
   }
 
-  // สร้างรูปย่อให้ครบก่อนเปิดหน้า print — ถ้าปล่อยให้ backend ย่อรูปทีละใบตอนเบราว์เซอร์โหลด
-  // รายงานที่มีรูปหลายร้อยใบจะใช้เวลานานจนชน timeout ของ networkidle0 ในรอบแรกที่ยังไม่มีรูปย่อเลย
-  // best-effort: ใบไหนย่อไม่ได้ก็ปล่อยผ่าน หน้า print จะไป fallback เป็นต้นฉบับเอง (ดู ImagesController)
-  private async warmThumbnails(roundId: number): Promise<void> {
-    const [defects, summaryItems] = await Promise.all([
+  // สร้างรูปย่อให้ครบก่อนเปิดหน้า print และคืน map (originalUrl -> directSupabaseThumbUrl)
+  // เพื่อฉีดเข้า Puppeteer ทาง window.__REPORT_THUMB_MAP__ ให้โหลดจาก CDN ตรงๆ โดยไม่ต้องผ่าน 302 ของ /images/thumb
+  // best-effort: ใบไหนย่อไม่ได้ก็ปล่อยผ่าน หน้า print จะ fallback ไปขอผ่าน /images/thumb หรือต้นฉบับเอง
+  private async warmThumbnails(
+    roundId: number,
+  ): Promise<Record<string, string>> {
+    const [defects, summaryItems, round] = await Promise.all([
       this.defectRepo.find({
         where: { round: { roundId } },
         select: ['defectId', 'imageUrl'],
@@ -434,28 +510,59 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
         where: { round: { roundId } },
         select: ['itemId', 'photoUrl'],
       }),
+      this.roundRepo.findOne({
+        where: { roundId },
+        relations: ['job', 'job.housePlans'],
+      }),
     ]);
 
-    const defectWidth = defectThumbWidthFor(defects.length);
-    const queue: { url: string; width: number }[] = [
+    const rawJobs: { url: string; width: number }[] = [
       ...defects
         .filter((d) => d.imageUrl)
-        .map((d) => ({ url: d.imageUrl, width: defectWidth })),
+        .map((d) => ({ url: d.imageUrl, width: REPORT_ITEM_THUMB_WIDTH })),
       ...summaryItems
         .filter((i) => i.photoUrl)
         .map((i) => ({
           url: i.photoUrl as string,
-          width: SUMMARY_THUMB_WIDTH,
+          width: REPORT_ITEM_THUMB_WIDTH,
         })),
     ];
-    if (!queue.length) return;
+
+    if (round?.job?.projectImageUrl) {
+      rawJobs.push({
+        url: round.job.projectImageUrl,
+        width: REPORT_PLAN_THUMB_WIDTH,
+      });
+    }
+    for (const plan of round?.job?.housePlans ?? []) {
+      if (plan.imageUrl) {
+        rawJobs.push({ url: plan.imageUrl, width: REPORT_PLAN_THUMB_WIDTH });
+      }
+    }
+
+    // ตัด URL ซ้ำออก (เช่นรูปเดียวกันอ้างหลายจุด)
+    const seen = new Set<string>();
+    const queue: { url: string; width: number }[] = [];
+    for (const job of rawJobs) {
+      const dedupeKey = `${job.url}|${job.width}`;
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+      queue.push(job);
+    }
+
+    const thumbMap: Record<string, string> = {};
+    if (!queue.length) return thumbMap;
 
     const startedAt = Date.now();
     let failed = 0;
     const worker = async (): Promise<void> => {
       for (let job = queue.pop(); job; job = queue.pop()) {
         try {
-          await this.storageService.ensureThumbnail(job.url, job.width);
+          const thumbUrl = await this.storageService.ensureThumbnail(
+            job.url,
+            job.width,
+          );
+          if (thumbUrl && thumbUrl !== job.url) thumbMap[job.url] = thumbUrl;
         } catch {
           failed += 1;
         }
@@ -468,6 +575,7 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
     this.logger.log(
       `รอบตรวจ ${roundId}: เตรียมรูปย่อเสร็จ (${Date.now() - startedAt} ms, ย่อไม่สำเร็จ ${failed} ใบ)`,
     );
+    return thumbMap;
   }
 
   // เก็บตกเฉพาะ locale ไทย ซึ่งเป็นตัวที่ระบบ generate ไว้ล่วงหน้าให้เสมอ — อังกฤษ render ตอนมีคนขอ
@@ -607,9 +715,7 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
     );
 
     const base = createHash('sha256')
-      .update(
-        `${defectPart}##${summaryPart}##${branchPart}##${contractorPart}`,
-      )
+      .update(`${defectPart}##${summaryPart}##${branchPart}##${contractorPart}`)
       .digest('hex');
 
     // คำแปลถูกเขียนโดยไม่เลื่อน updatedAt จึงต้องนับเข้า hash ของ PDF อังกฤษเอง
@@ -661,6 +767,7 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
     roundId: number,
     locale: ReportLocale,
     generatedAt: Date,
+    thumbMap: Record<string, string> = {},
   ): Promise<Buffer> {
     const frontendUrl = process.env.FRONTEND_URL ?? 'http://localhost:9000';
 
@@ -690,20 +797,27 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
       // Quasar LocalStorage เข้ารหัสค่าด้วย prefix ของตัวเอง (ไม่ใช่ JSON.stringify เฉยๆ) —
       // ต้อง encode ให้ตรง format ถึงจะ decode กลับมาถูกตอน useAuthStore() อ่านค่า
       // (ดู Frontend/node_modules/quasar/src/plugins/storage/engine/web-storage.js)
-      await page.evaluateOnNewDocument((token: string) => {
-        window.localStorage.setItem('token', '__q_strn|' + token);
-      }, systemToken);
+      await page.evaluateOnNewDocument(
+        (token: string, map: Record<string, string>) => {
+          window.localStorage.setItem('token', '__q_strn|' + token);
+          (
+            window as unknown as {
+              __REPORT_THUMB_MAP__?: Record<string, string>;
+            }
+          ).__REPORT_THUMB_MAP__ = map;
+        },
+        systemToken,
+        thumbMap,
+      );
 
       // Frontend ใช้ vueRouterMode: 'hash' (Frontend/quasar.config.ts) — ต้องมี # ก่อน path เสมอ
-      // timeout ยืดไว้ให้พอสำหรับรายงานที่มี defect เยอะ (หลักร้อย) ที่ต้องรอรูปโหลดครบทุกใบ
-      // ส่ง lang ผ่าน query แทนการฉีด localStorage เพราะหน้า print อ่าน locale จาก query เป็นหลัก —
-      // headless browser ของ Puppeteer ไม่มี localStorage เดิมอยู่แล้ว จะ fallback เป็น th-TH เสมอถ้าไม่ส่งมา
-      // generatedAt ส่งมาด้วยเพื่อให้ประทับเวลาในเล่มได้โดยไม่ต้องเซฟลง DB ก่อน render (ดู runRegeneration)
+      // ใช้ domcontentloaded แทน networkidle0 เพราะ PrintDefectReportPage.vue รอ API + waitForImages() + document.fonts.ready
+      // แล้วค่อยตั้ง data-report-ready="true" เอง — ลดเวลารอ idle 500ms+ ที่ซ้ำซ้อน
       const printUrl =
         `${frontendUrl}/#/print/report/${roundId}` +
         `?lang=${locale}&generatedAt=${encodeURIComponent(generatedAt.toISOString())}`;
       await page.goto(printUrl, {
-        waitUntil: 'networkidle0',
+        waitUntil: 'domcontentloaded',
         timeout: 120_000,
       });
       // รอให้หน้า print จบ ไม่ว่าจะสำเร็จหรือพัง แทนการรอเฉพาะสถานะสำเร็จ — ของเดิมพอหน้าโหลด

@@ -14,13 +14,23 @@ const PUBLIC_URL_PREFIX = `/storage/v1/object/public/${BUCKET}/`;
 // หลายเท่า พอคูณรูปหลายร้อยใบ ไฟล์ PDF จะทะลุเพดานอัปโหลดของ Storage (ดู ReportsService)
 const THUMB_FOLDER = 'thumbs';
 const THUMB_QUALITY = 72;
-// รูปย่อละเอียด (≥900px) ใช้ในเล่มรายงานเล็ก ที่ไฟล์ยังเหลือที่ให้ — บีบน้อยลงให้คมขึ้น
+// ความกว้างมาตรฐานสำหรับรูป defect และรูปหลักฐานในแบบสรุปท้ายเล่ม (ใช้ขนาดเดียวทั้งเล่มเล็ก/ใหญ่ กัน cache หลุดตอนข้าม 40 จุด)
+export const REPORT_ITEM_THUMB_WIDTH = 720;
+const REPORT_ITEM_THUMB_QUALITY = 80;
+// ความกว้างสำหรับรูปหน้าปกและแปลนบ้านในรายงาน PDF (คมชัดพอสำหรับซูมดูหมุดแปลน แต่เล็กกว่าต้นฉบับมาก)
+export const REPORT_PLAN_THUMB_WIDTH = 1200;
+// รูปย่อละเอียด (≥900px) — คงไว้เพื่อรองรับลิงก์เก่าและแปลน 1200px
 const HIGH_RES_THUMB_WIDTH = 900;
 const HIGH_RES_THUMB_QUALITY = 85;
-// จำกัดความกว้างที่ยอมให้ขอ กันคนยิง endpoint สร้างไฟล์มั่วๆ เต็ม bucket — มีเฉพาะที่รายงานใช้จริง
-// (รูป defect 600, รูปหลักฐานในหน้าสรุป 400) ส่วนโลโก้สาขา รูปหน้าปก และแปลนบ้านใช้ต้นฉบับ
-// เพราะมีไม่กี่ใบต่อเล่ม ไม่ได้ทำให้ไฟล์บวม แต่เป็นรูปที่คนซูมดูจริง
-const ALLOWED_THUMB_WIDTHS = [400, 600, HIGH_RES_THUMB_WIDTH];
+// จำกัดความกว้างที่ยอมให้ขอ กันคนยิง endpoint สร้างไฟล์มั่วๆ เต็ม bucket
+const ALLOWED_THUMB_WIDTHS = [
+  400,
+  600,
+  REPORT_ITEM_THUMB_WIDTH,
+  HIGH_RES_THUMB_WIDTH,
+  REPORT_PLAN_THUMB_WIDTH,
+];
+const EXISTS_HEAD_TIMEOUT_MS = 3_000;
 
 @Injectable()
 export class StorageService {
@@ -68,36 +78,50 @@ export class StorageService {
   // คืน URL ของรูปย่อตามความกว้างที่ขอ สร้างให้ครั้งแรกครั้งเดียวแล้วใช้ซ้ำตลอด เพราะ path คำนวณ
   // จาก (path ต้นฉบับ + ความกว้าง) แบบตายตัว เรียกซ้ำจึงไม่สร้างไฟล์ซ้ำ
   // ถ้า URL ที่ส่งมาไม่ใช่ไฟล์ในบัคเก็ตเรา (เช่น placeholder ข้างนอก) จะคืนค่าเดิมกลับไปเฉยๆ
-  async ensureThumbnail(publicUrl: string, width: number): Promise<string> {
+  // หากส่ง sourceBuffer มาด้วย (เช่นตอนเพิ่งอัปโหลดเสร็จ) จะย่อจาก buffer ในหน่วยความจำทันทีโดยไม่ต้องโหลดกลับจาก Storage
+  async ensureThumbnail(
+    publicUrl: string,
+    width: number,
+    sourceBuffer?: Buffer,
+  ): Promise<string> {
     const originalPath = this.toStoragePath(publicUrl);
     if (!originalPath || originalPath.startsWith(`${THUMB_FOLDER}/`)) {
       return publicUrl;
     }
 
     const thumbPath = this.thumbPathFor(originalPath, width);
-    if (this.knownThumbs.has(thumbPath) || (await this.exists(thumbPath))) {
+    if (
+      !sourceBuffer &&
+      (this.knownThumbs.has(thumbPath) || (await this.exists(thumbPath)))
+    ) {
       this.knownThumbs.add(thumbPath);
       return this.publicUrlFor(thumbPath);
     }
 
-    const { data, error } = await this.client.storage
-      .from(BUCKET)
-      .download(originalPath);
-    if (error || !data) {
-      throw new Error(
-        `โหลดรูปต้นฉบับจาก Supabase Storage ไม่สำเร็จ (${originalPath}): ${error?.message ?? 'ไม่มีข้อมูล'}`,
-      );
+    let inputBuffer = sourceBuffer;
+    if (!inputBuffer) {
+      const { data, error } = await this.client.storage
+        .from(BUCKET)
+        .download(originalPath);
+      if (error || !data) {
+        throw new Error(
+          `โหลดรูปต้นฉบับจาก Supabase Storage ไม่สำเร็จ (${originalPath}): ${error?.message ?? 'ไม่มีข้อมูล'}`,
+        );
+      }
+      inputBuffer = Buffer.from(await data.arrayBuffer());
     }
 
-    const resized = await sharp(Buffer.from(await data.arrayBuffer()))
+    const quality =
+      width >= HIGH_RES_THUMB_WIDTH
+        ? HIGH_RES_THUMB_QUALITY
+        : width >= REPORT_ITEM_THUMB_WIDTH
+          ? REPORT_ITEM_THUMB_QUALITY
+          : THUMB_QUALITY;
+
+    const resized = await sharp(inputBuffer)
       .rotate()
       .resize({ width, withoutEnlargement: true })
-      .webp({
-        quality:
-          width >= HIGH_RES_THUMB_WIDTH
-            ? HIGH_RES_THUMB_QUALITY
-            : THUMB_QUALITY,
-      })
+      .webp({ quality })
       .toBuffer();
 
     // upsert เพราะอาจมีอีก request สร้างไฟล์เดียวกันแซงไปก่อน ซึ่งไม่ใช่ปัญหา ผลลัพธ์เหมือนกัน
@@ -105,6 +129,7 @@ export class StorageService {
       .from(BUCKET)
       .upload(thumbPath, resized, {
         contentType: 'image/webp',
+        cacheControl: '31536000',
         upsert: true,
       });
     if (uploadError) {
@@ -115,6 +140,42 @@ export class StorageService {
 
     this.knownThumbs.add(thumbPath);
     return this.publicUrlFor(thumbPath);
+  }
+
+  // สร้างรูปย่อล่วงหน้าแบบ fire-and-forget หลังอัปโหลดรูปเสร็จ เพื่อไม่ให้ตอน render PDF ต้องมาย่อทีละร้อยใบ
+  // ไม่ throw เด็ดขาด — ถ้าพลาดก็ปล่อยให้ warmThumbnails/ImagesController สร้างตามหลังได้เอง
+  pregenerateThumbnail(
+    publicUrl: string | null | undefined,
+    width: number = REPORT_ITEM_THUMB_WIDTH,
+    sourceBuffer?: Buffer,
+  ): void {
+    if (!publicUrl) return;
+    void this.ensureThumbnail(publicUrl, width, sourceBuffer).catch(
+      (error: unknown) => {
+        this.logger.warn(
+          `สร้างรูปย่อล่วงหน้าไม่สำเร็จ (${publicUrl}, w=${width}): ${error instanceof Error ? error.message : String(error)}`,
+        );
+      },
+    );
+  }
+
+  // ลบเฉพาะรูปย่อที่ผูกกับไฟล์ต้นฉบับ (best-effort)
+  async deleteThumbnails(
+    publicUrl: string | null | undefined,
+    widths: readonly number[] = ALLOWED_THUMB_WIDTHS,
+  ): Promise<void> {
+    if (!publicUrl) return;
+    const path = this.toStoragePath(publicUrl);
+    if (!path) return;
+
+    const thumbPaths = widths.map((w) => this.thumbPathFor(path, w));
+    thumbPaths.forEach((p) => this.knownThumbs.delete(p));
+    const { error } = await this.client.storage.from(BUCKET).remove(thumbPaths);
+    if (error) {
+      this.logger.warn(
+        `ลบรูปย่อออกจาก Supabase Storage ไม่สำเร็จ (${path}): ${error.message}`,
+      );
+    }
   }
 
   // ลบไฟล์เก่าออกจาก Storage ตอนมีไฟล์ใหม่มาแทนที่ (เช่น PDF cache ที่ regenerate ทับ) —
@@ -158,7 +219,23 @@ export class StorageService {
     return `${THUMB_FOLDER}/${key}.webp`;
   }
 
+  // เช็กผ่าน HEAD ไปที่ public URL ก่อน (วิ่งชน CDN โดยตรง เร็วกว่า storage.list ที่ต้อง query DB ของ Supabase)
+  // ถ้า HEAD error/timeout หรือได้สถานะที่ไม่ใช่ 2xx/404 ค่อย fallback ไปใช้ storage.list
   private async exists(path: string): Promise<boolean> {
+    const publicUrl = this.publicUrlFor(path);
+    if (typeof fetch === 'function' && /^https?:\/\//.test(publicUrl)) {
+      try {
+        const res = await fetch(publicUrl, {
+          method: 'HEAD',
+          signal: AbortSignal.timeout(EXISTS_HEAD_TIMEOUT_MS),
+        });
+        if (res.ok) return true;
+        if (res.status === 404 || res.status === 400) return false;
+      } catch {
+        // fallback ไปใช้ storage.list ด้านล่าง
+      }
+    }
+
     const slash = path.lastIndexOf('/');
     const folder = slash === -1 ? '' : path.slice(0, slash);
     const name = slash === -1 ? path : path.slice(slash + 1);

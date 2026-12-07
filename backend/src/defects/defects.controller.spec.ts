@@ -14,20 +14,33 @@ describe('DefectsController', () => {
   let defectsService: jest.Mocked<
     Pick<
       DefectsService,
-      'create' | 'update' | 'findListItem' | 'contractorUpdate'
+      | 'create'
+      | 'update'
+      | 'remove'
+      | 'isImageUrlUnused'
+      | 'findListItem'
+      | 'contractorUpdate'
     >
   >;
-  let storageService: jest.Mocked<Pick<StorageService, 'uploadImage'>>;
+  let storageService: jest.Mocked<
+    Pick<StorageService, 'uploadImage' | 'pregenerateThumbnail' | 'deleteFile'>
+  >;
   let reportsService: jest.Mocked<Pick<ReportsService, 'scheduleRegeneration'>>;
 
   beforeEach(async () => {
     const serviceMock = {
       create: jest.fn(),
       update: jest.fn(),
+      remove: jest.fn(),
+      isImageUrlUnused: jest.fn(),
       findListItem: jest.fn(),
       contractorUpdate: jest.fn(),
     };
-    const storageMock = { uploadImage: jest.fn() };
+    const storageMock = {
+      uploadImage: jest.fn(),
+      pregenerateThumbnail: jest.fn(),
+      deleteFile: jest.fn(),
+    };
     const reportsMock = { scheduleRegeneration: jest.fn() };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -201,5 +214,59 @@ describe('DefectsController', () => {
     expect(reportsService.scheduleRegeneration).toHaveBeenCalledWith(9);
     expect(defectsService.findListItem).toHaveBeenCalledWith(15);
     expect(res).toBe(fullItem);
+  });
+
+  it('pre-generates a 720px thumbnail fire-and-forget after uploading a defect photo', async () => {
+    const file = {
+      buffer: Buffer.from('img-bytes'),
+      size: 999,
+    } as Express.Multer.File;
+    storageService.uploadImage.mockResolvedValue(
+      'https://project.supabase.co/storage/v1/object/public/hids-uploads/defects/new.webp',
+    );
+    defectsService.create.mockImplementation(
+      async (_dto, _role, uploadImage) => {
+        if (uploadImage) await uploadImage();
+        return {
+          defectId: 50,
+          round: { roundId: 9, inspectedAt: null },
+        } as never;
+      },
+    );
+    defectsService.findListItem.mockResolvedValue({ defectId: 50 } as never);
+
+    await controller.create(
+      file,
+      {
+        roundId: 9,
+        roomId: 1,
+        floorId: 2,
+        subCategoryIds: [3],
+        severity: 'Minor',
+      },
+      { user: { sub: 17, role: 'inspector' } } as never,
+    );
+
+    expect(storageService.pregenerateThumbnail).toHaveBeenCalledWith(
+      'https://project.supabase.co/storage/v1/object/public/hids-uploads/defects/new.webp',
+      720,
+      file.buffer,
+    );
+  });
+
+  it('deletes the image and thumbnails when removing a defect whose imageUrl is no longer referenced', async () => {
+    const imgUrl =
+      'https://project.supabase.co/storage/v1/object/public/hids-uploads/defects/orphan.webp';
+    defectsService.remove.mockResolvedValue({
+      defectId: 88,
+      imageUrl: imgUrl,
+      round: { roundId: 9, inspectedAt: null },
+    } as never);
+    defectsService.isImageUrlUnused.mockResolvedValue(true);
+
+    await controller.remove('88', { user: { role: 'inspector' } } as never);
+
+    expect(defectsService.isImageUrlUnused).toHaveBeenCalledWith(imgUrl);
+    expect(storageService.deleteFile).toHaveBeenCalledWith(imgUrl);
   });
 });

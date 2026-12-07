@@ -114,8 +114,12 @@ describe('StorageService', () => {
   describe('ensureThumbnail', () => {
     const ORIGINAL =
       'https://project.supabase.co/storage/v1/object/public/hids-uploads/defects/a.webp';
+    const originalFetch = global.fetch;
+    let fetchMock: jest.Mock;
 
     beforeEach(() => {
+      fetchMock = jest.fn().mockResolvedValue({ ok: false, status: 404 });
+      global.fetch = fetchMock;
       (sharp as unknown as jest.Mock).mockReturnValue({
         rotate: jest.fn().mockReturnThis(),
         resize: jest.fn().mockReturnThis(),
@@ -124,21 +128,41 @@ describe('StorageService', () => {
       });
     });
 
-    it('resizes and uploads the thumbnail when it does not exist yet', async () => {
-      const url = await service.ensureThumbnail(ORIGINAL, 600);
+    afterEach(() => {
+      global.fetch = originalFetch;
+    });
 
+    it('resizes and uploads the thumbnail when HEAD returns 404', async () => {
+      const url = await service.ensureThumbnail(ORIGINAL, 720);
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        'https://example.com/mock.jpg',
+        expect.objectContaining({ method: 'HEAD' }),
+      );
+      expect(mockBucket().list).not.toHaveBeenCalled();
       expect(mockBucket().download).toHaveBeenCalledWith('defects/a.webp');
       expect(mockBucket().upload).toHaveBeenCalledWith(
         expect.stringMatching(/^thumbs\/[0-9a-f]{40}\.webp$/),
         Buffer.from('thumb'),
-        { contentType: 'image/webp', upsert: true },
+        { contentType: 'image/webp', cacheControl: '31536000', upsert: true },
       );
       expect(url).toBe('https://example.com/mock.jpg');
     });
 
     // เรียกซ้ำต้องไม่สร้างไฟล์ใหม่ ไม่งั้นทุกครั้งที่ render รายงานจะย่อรูปใหม่ทั้งเล่ม
-    it('reuses the existing thumbnail without downloading or re-encoding', async () => {
-      // ตอบกลับว่ามีไฟล์ชื่อตรงกับที่ค้นหาอยู่แล้ว = รูปย่อถูกสร้างไว้ก่อนหน้านี้
+    it('reuses the existing thumbnail via fast HEAD 200 without downloading or listing', async () => {
+      fetchMock.mockResolvedValue({ ok: true, status: 200 });
+
+      const url = await service.ensureThumbnail(ORIGINAL, 720);
+
+      expect(mockBucket().list).not.toHaveBeenCalled();
+      expect(mockBucket().download).not.toHaveBeenCalled();
+      expect(mockBucket().upload).not.toHaveBeenCalled();
+      expect(url).toBe('https://example.com/mock.jpg');
+    });
+
+    it('falls back to storage.list when HEAD throws a network error', async () => {
+      fetchMock.mockRejectedValue(new Error('network error'));
       mockBucket().list.mockImplementation(
         (_folder: string, opts: { search: string }) =>
           Promise.resolve({ data: [{ name: opts.search }], error: null }),
@@ -146,26 +170,38 @@ describe('StorageService', () => {
 
       const url = await service.ensureThumbnail(ORIGINAL, 600);
 
+      expect(mockBucket().list).toHaveBeenCalledTimes(1);
       expect(mockBucket().download).not.toHaveBeenCalled();
-      expect(mockBucket().upload).not.toHaveBeenCalled();
       expect(url).toBe('https://example.com/mock.jpg');
     });
 
-    // ครั้งแรกเช็กกับ Storage ครั้งเดียว หลังจากนั้นจำไว้ในหน่วยความจำ ไม่ต้อง list ซ้ำทุก request
+    // ครั้งแรกเช็กกับ Storage ครั้งเดียว หลังจากนั้นจำไว้ในหน่วยความจำ ไม่ต้องเช็กซ้ำทุก request
     it('remembers a confirmed thumbnail and skips the existence check next time', async () => {
-      mockBucket().list.mockImplementation(
-        (_folder: string, opts: { search: string }) =>
-          Promise.resolve({ data: [{ name: opts.search }], error: null }),
-      );
+      fetchMock.mockResolvedValue({ ok: true, status: 200 });
 
-      await service.ensureThumbnail(ORIGINAL, 600);
-      await service.ensureThumbnail(ORIGINAL, 600);
+      await service.ensureThumbnail(ORIGINAL, 720);
+      await service.ensureThumbnail(ORIGINAL, 720);
 
-      expect(mockBucket().list).toHaveBeenCalledTimes(1);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
-    it('accepts the 900px width used by small reports', () => {
+    it('uses provided sourceBuffer directly without HEAD or download', async () => {
+      const url = await service.ensureThumbnail(
+        ORIGINAL,
+        720,
+        Buffer.from('in-memory-img'),
+      );
+
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(mockBucket().download).not.toHaveBeenCalled();
+      expect(mockBucket().upload).toHaveBeenCalledTimes(1);
+      expect(url).toBe('https://example.com/mock.jpg');
+    });
+
+    it('accepts 720px, 900px, and 1200px thumbnail widths', () => {
+      expect(StorageService.isAllowedThumbWidth(720)).toBe(true);
       expect(StorageService.isAllowedThumbWidth(900)).toBe(true);
+      expect(StorageService.isAllowedThumbWidth(1200)).toBe(true);
     });
 
     it('returns the url untouched when it is not a file in our bucket', async () => {
