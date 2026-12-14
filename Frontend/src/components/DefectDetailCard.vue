@@ -92,23 +92,8 @@
       </div>
     </div>
 
-    <!-- Inline 1-tap Pass / Fail actions -->
+    <!-- Inline 1-tap Fail / Pass actions -->
     <div v-if="canQuickVerify" class="quick-status-row row no-wrap q-gutter-x-sm q-mt-sm q-pt-sm" @click.stop>
-      <q-btn
-        dense
-        no-caps
-        :unelevated="defect.status === 'verified'"
-        :outline="defect.status !== 'verified'"
-        color="positive"
-        :text-color="defect.status === 'verified' ? 'white' : 'positive'"
-        :icon="defect.status === 'verified' ? 'check_circle' : 'check'"
-        :label="t('components.defectDetailCard.markPass')"
-        class="col quick-status-btn"
-        size="sm"
-        :loading="statusUpdating === 'verified'"
-        :disable="Boolean(statusUpdating)"
-        @click.stop="onSelectStatus('verified')"
-      />
       <q-btn
         dense
         no-caps
@@ -123,6 +108,21 @@
         :loading="statusUpdating === 'pending_repair'"
         :disable="Boolean(statusUpdating)"
         @click.stop="onSelectStatus('pending_repair')"
+      />
+      <q-btn
+        dense
+        no-caps
+        :unelevated="defect.status === 'verified'"
+        :outline="defect.status !== 'verified'"
+        color="positive"
+        :text-color="defect.status === 'verified' ? 'white' : 'positive'"
+        :icon="defect.status === 'verified' ? 'check_circle' : 'check'"
+        :label="t('components.defectDetailCard.markPass')"
+        class="col quick-status-btn"
+        size="sm"
+        :loading="statusUpdating === 'verified'"
+        :disable="Boolean(statusUpdating)"
+        @click.stop="onSelectStatus('verified')"
       />
     </div>
 
