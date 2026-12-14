@@ -207,42 +207,13 @@ export class InspectionJobsService {
 
     const [data, total] = await query.getManyAndCount();
 
-    // Fetch defect stats across ALL rounds for the job (to calculate contractor progress)
+    // Fetch defect stats across ALL rounds (informational contractorProgress)
+    // and open defects in the latest round (for isReadyForRound2)
     const enrichedData = await Promise.all(
-      data.map(async (job) => {
-        let progress = 0;
-        let isReadyForRound2 = false;
-
-        if (job.rounds && job.rounds.length > 0) {
-          const result = await this.dataSource.query(
-            `SELECT
-              COUNT(*) as total,
-              SUM(CASE WHEN d.status IN ('repaired', 'verified') THEN 1 ELSE 0 END) as repaired
-             FROM defect d
-             INNER JOIN inspection_round r ON d.round_id = r.round_id
-             WHERE r.job_id = $1`,
-            [job.jobId],
-          );
-
-          const totalDefects = Number(result[0].total) || 0;
-          const repairedDefects = Number(result[0].repaired) || 0;
-
-          if (totalDefects > 0) {
-            progress = (repairedDefects / totalDefects) * 100;
-            if (progress >= 50) {
-              isReadyForRound2 = true;
-            }
-          } else {
-            progress = 100; // ไม่มี defect ถือว่าพร้อมเลย
-          }
-        }
-
-        return {
-          ...job,
-          contractorProgress: progress,
-          isReadyForRound2,
-        };
-      }),
+      data.map(async (job) => ({
+        ...job,
+        ...(await this.computeRoundProgress(job)),
+      })),
     );
 
     return {
@@ -271,36 +242,56 @@ export class InspectionJobsService {
     });
     if (!job) throw new NotFoundException(`ไม่พบงานตรวจ ID ${id}`);
 
-    let progress = 0;
-    let isReadyForRound2 = false;
-
-    if (job.rounds && job.rounds.length > 0) {
-      const result = await this.dataSource.query(
-        `SELECT
-          COUNT(*) as total,
-          SUM(CASE WHEN d.status IN ('repaired', 'verified') THEN 1 ELSE 0 END) as repaired
-         FROM defect d
-         INNER JOIN inspection_round r ON d.round_id = r.round_id
-         WHERE r.job_id = $1`,
-        [job.jobId],
-      );
-
-      const totalDefects = Number(result[0].total) || 0;
-      const repairedDefects = Number(result[0].repaired) || 0;
-
-      if (totalDefects > 0) {
-        progress = (repairedDefects / totalDefects) * 100;
-        if (progress >= 50) {
-          isReadyForRound2 = true;
-        }
-      } else {
-        progress = 100;
-      }
-    }
-
     return {
       ...job,
-      contractorProgress: progress,
+      ...(await this.computeRoundProgress(job)),
+    };
+  }
+
+  /**
+   * คำนวณ contractorProgress (ตัวเลขข้อมูลเสริม) และ isReadyForRound2 (พร้อมเปิดรอบถัดไปหรือไม่)
+   * โดยไม่ผูก isReadyForRound2 กับเกณฑ์การซ่อมของผู้รับเหมา (50%) อีกต่อไป:
+   * พร้อมเปิดรอบถัดไปเมื่องานยังไม่ Completed, รอบล่าสุดเป็น APPROVED และยังมี defect ที่ยังไม่ verified
+   */
+  private async computeRoundProgress(job: InspectionJob): Promise<{
+    contractorProgress: number;
+    isReadyForRound2: boolean;
+  }> {
+    if (!job.rounds || job.rounds.length === 0) {
+      return { contractorProgress: 0, isReadyForRound2: false };
+    }
+
+    const latestRound = [...job.rounds].sort(
+      (a, b) =>
+        (b.roundNumber ?? 0) - (a.roundNumber ?? 0) ||
+        (b.roundId ?? 0) - (a.roundId ?? 0),
+    )[0];
+
+    const result = await this.dataSource.query(
+      `SELECT
+        COUNT(*) as total,
+        SUM(CASE WHEN d.status IN ('repaired', 'verified') THEN 1 ELSE 0 END) as repaired,
+        SUM(CASE WHEN d.round_id = $2 AND d.status <> 'verified' THEN 1 ELSE 0 END) as latest_open
+       FROM defect d
+       INNER JOIN inspection_round r ON d.round_id = r.round_id
+       WHERE r.job_id = $1`,
+      [job.jobId, latestRound.roundId],
+    );
+
+    const totalDefects = Number(result[0]?.total) || 0;
+    const repairedDefects = Number(result[0]?.repaired) || 0;
+    const latestOpenDefects = Number(result[0]?.latest_open) || 0;
+
+    const contractorProgress =
+      totalDefects > 0 ? (repairedDefects / totalDefects) * 100 : 100;
+
+    const isReadyForRound2 =
+      job.status !== InspectionJobStatus.Completed &&
+      latestRound.status === 'APPROVED' &&
+      latestOpenDefects > 0;
+
+    return {
+      contractorProgress,
       isReadyForRound2,
     };
   }

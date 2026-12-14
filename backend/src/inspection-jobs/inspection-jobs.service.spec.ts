@@ -14,14 +14,20 @@ describe('InspectionJobsService', () => {
   let service: InspectionJobsService;
   let inspectionsRepo: {
     findOneBy: jest.Mock;
+    findOne: jest.Mock;
     softDelete: jest.Mock;
+    createQueryBuilder: jest.Mock;
   };
+  let dataSource: { query: jest.Mock };
 
   beforeEach(async () => {
     inspectionsRepo = {
       findOneBy: jest.fn(),
+      findOne: jest.fn(),
       softDelete: jest.fn(),
+      createQueryBuilder: jest.fn(),
     };
+    dataSource = { query: jest.fn() };
     const repoMock = {
       findOneBy: jest.fn(),
     };
@@ -38,7 +44,7 @@ describe('InspectionJobsService', () => {
         { provide: getRepositoryToken(HouseType), useValue: repoMock },
         { provide: getRepositoryToken(Contractor), useValue: repoMock },
         { provide: getRepositoryToken(Branch), useValue: repoMock },
-        { provide: DataSource, useValue: { query: jest.fn() } },
+        { provide: DataSource, useValue: dataSource },
       ],
     }).compile();
 
@@ -68,5 +74,119 @@ describe('InspectionJobsService', () => {
 
     await expect(service.remove(12)).rejects.toBeInstanceOf(ForbiddenException);
     expect(inspectionsRepo.softDelete).not.toHaveBeenCalled();
+  });
+
+  describe('isReadyForRound2 decoupled from contractor repair threshold', () => {
+    it('returns isReadyForRound2=true with 0% contractorProgress when latest round is APPROVED and has open defects', async () => {
+      inspectionsRepo.findOne.mockResolvedValue({
+        jobId: 10,
+        status: 'Active',
+        rounds: [{ roundId: 101, roundNumber: 1, status: 'APPROVED' }],
+      });
+      dataSource.query.mockResolvedValue([
+        { total: '4', repaired: '0', latest_open: '4' },
+      ]);
+
+      const result = await service.findOne(10);
+
+      expect(result.contractorProgress).toBe(0);
+      expect(result.isReadyForRound2).toBe(true);
+      expect(dataSource.query).toHaveBeenCalledWith(expect.any(String), [
+        10,
+        101,
+      ]);
+    });
+
+    it('returns isReadyForRound2=false when latest round is not APPROVED even if contractorProgress >= 50%', async () => {
+      inspectionsRepo.findOne.mockResolvedValue({
+        jobId: 10,
+        status: 'Active',
+        rounds: [{ roundId: 101, roundNumber: 1, status: 'SUBMITTED' }],
+      });
+      dataSource.query.mockResolvedValue([
+        { total: '4', repaired: '3', latest_open: '4' },
+      ]);
+
+      const result = await service.findOne(10);
+
+      expect(result.contractorProgress).toBe(75);
+      expect(result.isReadyForRound2).toBe(false);
+    });
+
+    it('returns isReadyForRound2=false when job is Completed', async () => {
+      inspectionsRepo.findOne.mockResolvedValue({
+        jobId: 10,
+        status: 'Completed',
+        rounds: [{ roundId: 101, roundNumber: 1, status: 'APPROVED' }],
+      });
+      dataSource.query.mockResolvedValue([
+        { total: '4', repaired: '4', latest_open: '1' },
+      ]);
+
+      const result = await service.findOne(10);
+
+      expect(result.isReadyForRound2).toBe(false);
+    });
+
+    it('returns isReadyForRound2=false when latest round has 0 open defects', async () => {
+      inspectionsRepo.findOne.mockResolvedValue({
+        jobId: 10,
+        status: 'Active',
+        rounds: [
+          { roundId: 101, roundNumber: 1, status: 'APPROVED' },
+          { roundId: 102, roundNumber: 2, status: 'APPROVED' },
+        ],
+      });
+      dataSource.query.mockResolvedValue([
+        { total: '6', repaired: '3', latest_open: '0' },
+      ]);
+
+      const result = await service.findOne(10);
+
+      expect(result.contractorProgress).toBe(50);
+      expect(result.isReadyForRound2).toBe(false);
+      expect(dataSource.query).toHaveBeenCalledWith(expect.any(String), [
+        10,
+        102,
+      ]);
+    });
+
+    it('computes isReadyForRound2 consistently in findAll without contractor progress', async () => {
+      const qb = {
+        leftJoinAndSelect: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        addSelect: jest.fn().mockReturnThis(),
+        orderBy: jest.fn().mockReturnThis(),
+        addOrderBy: jest.fn().mockReturnThis(),
+        skip: jest.fn().mockReturnThis(),
+        take: jest.fn().mockReturnThis(),
+        getManyAndCount: jest.fn().mockResolvedValue([
+          [
+            {
+              jobId: 20,
+              status: 'Active',
+              rounds: [{ roundId: 201, roundNumber: 1, status: 'APPROVED' }],
+            },
+            {
+              jobId: 21,
+              status: 'Draft',
+              rounds: [],
+            },
+          ],
+          2,
+        ]),
+      };
+      inspectionsRepo.createQueryBuilder.mockReturnValue(qb);
+      dataSource.query.mockResolvedValueOnce([
+        { total: '3', repaired: '0', latest_open: '3' },
+      ]);
+
+      const result = await service.findAll(1, 10);
+
+      expect(result.data[0].contractorProgress).toBe(0);
+      expect(result.data[0].isReadyForRound2).toBe(true);
+      expect(result.data[1].contractorProgress).toBe(0);
+      expect(result.data[1].isReadyForRound2).toBe(false);
+    });
   });
 });

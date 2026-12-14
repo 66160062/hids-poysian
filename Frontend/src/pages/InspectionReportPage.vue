@@ -142,7 +142,7 @@
                     :key="groupName"
                     class="q-mb-sm"
                   >
-                    <div class="text-grey-7 text-caption q-mb-xs">{{ groupName }}</div>
+                    <div class="text-grey-7 text-caption q-mb-xs">{{ groupLabel(groupName) }}</div>
 
                     <!-- Checkbox -->
                     <div v-if="options[0]?.type === 'checkbox'" class="row q-gutter-sm">
@@ -174,7 +174,7 @@
                     dense
                     :placeholder="t('inspection.report.additionalNote')"
                     class="q-mt-sm"
-                    :disable="isLocked"
+                    :disable="isLocked || !hasSelectedOptions(template.templateId)"
                     @update:model-value="scheduleAnswersSave(NOTE_SAVE_DELAY_MS)"
                   />
 
@@ -377,6 +377,7 @@ const detailValues = ref<Record<number, string>>({});
 
 const ANSWER_SAVE_DELAY_MS = 400;
 const NOTE_SAVE_DELAY_MS = 1000;
+const GENERAL_GROUP_KEY = '__general__';
 
 // --- Photo evidence ---
 interface PhotoItem {
@@ -574,8 +575,8 @@ async function fetchSummaryItems() {
       if (!selectedOptions.value[key]) selectedOptions.value[key] = [];
       selectedOptions.value[key]?.push(opt.optionId);
     } else {
-      // ต้องใช้ชื่อกลุ่มเดียวกับ groupOptions() ไม่งั้น option ที่ไม่มี group จะไม่แสดงว่าถูกเลือก
-      const key = `${templateId}-${opt.group || t('inspection.report.generalGroup')}`;
+      // ใช้ key คงที่แทนชื่อกลุ่มที่แปลตามภาษา กัน radio หลุดหรือส่งซ้ำตอนสลับภาษา TH↔EN
+      const key = `${templateId}-${opt.group || GENERAL_GROUP_KEY}`;
       selectedOptions.value[key] = [opt.optionId];
     }
 
@@ -595,11 +596,15 @@ const groupedTemplates = computed(() => {
 function groupOptions(options: SummaryTemplateOption[]) {
   const groups: Record<string, SummaryTemplateOption[]> = {};
   options.forEach((opt) => {
-    const g = opt.group || t('inspection.report.generalGroup');
+    const g = opt.group || GENERAL_GROUP_KEY;
     if (!groups[g]) groups[g] = [];
     groups[g].push(opt);
   });
   return groups;
+}
+
+function groupLabel(groupKey: string) {
+  return groupKey === GENERAL_GROUP_KEY ? t('inspection.report.generalGroup') : groupKey;
 }
 
 function isSelected(templateId: number, optionId: number) {
@@ -638,14 +643,19 @@ function selectOption(templateId: number, optionId: number, group: string) {
   scheduleAnswersSave();
 }
 
-// คืนค่า true ถ้า template นี้ถูกตอบแล้ว (มีค่า selectedOptions หรือ detailValue)
-function hasTemplateAnswers(templateId: number): boolean {
+// คืนค่า true ถ้า template นี้มีตัวเลือกที่ติ๊กแล้ว (backend ต้องมี optionId จึงจะบันทึกได้)
+function hasSelectedOptions(templateId: number): boolean {
   const hasCheckbox = (selectedOptions.value[String(templateId)]?.length ?? 0) > 0;
   const hasRadio = Object.keys(selectedOptions.value).some(
     (key) => key.startsWith(`${templateId}-`) && (selectedOptions.value[key]?.length ?? 0) > 0,
   );
-  const hasDetail = !!detailValues.value[templateId];
-  return hasCheckbox || hasRadio || hasDetail;
+  return hasCheckbox || hasRadio;
+}
+
+// คืนค่า true ถ้า template นี้ถูกตอบแล้ว (มีค่า selectedOptions หรือ detailValue)
+function hasTemplateAnswers(templateId: number): boolean {
+  const hasDetail = !!detailValues.value[templateId]?.trim();
+  return hasSelectedOptions(templateId) || hasDetail;
 }
 
 // ล้างค่า selectedOptions และ detailValues เฉพาะใน state ของ template ที่ระบุ
@@ -776,9 +786,12 @@ function retryPendingSaves() {
 }
 // --- end autosave ---
 
-// หัวข้อที่ไม่มีทั้งตัวเลือกและรูปเลย = ไม่ขึ้นในรายงาน (ตอบบางส่วน/มีแต่รูปยังขึ้น)
+// หัวข้อที่ไม่มีทั้งตัวเลือกและรูปเลย = ไม่ขึ้นในรายงาน (หมายเหตุอย่างเดียวโดยไม่เลือกตัวเลือก backend ไม่เก็บ)
 const unansweredCount = computed(
-  () => templates.value.filter((t) => !hasTemplateAnswers(t.templateId) && photosOf(t.templateId).length === 0).length,
+  () =>
+    templates.value.filter(
+      (t) => !hasSelectedOptions(t.templateId) && photosOf(t.templateId).length === 0,
+    ).length,
 );
 
 const submitBlockedReason = computed(() => {

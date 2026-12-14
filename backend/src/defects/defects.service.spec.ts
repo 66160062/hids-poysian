@@ -756,6 +756,76 @@ describe('DefectsService', () => {
     expect(result.description).toBe('edited by admin');
   });
 
+  it('should allow super_admin to update a defect on a submitted round', async () => {
+    const defect = {
+      defectId: 11,
+      description: 'old',
+      round: { roundId: 7, status: 'SUBMITTED' },
+    };
+    defectsRepo.findOneOrFail.mockResolvedValue(defect);
+    defectsRepo.save.mockImplementation((value) => value);
+
+    const result = await service.update(
+      11,
+      { description: 'edited by super_admin' },
+      'super_admin',
+    );
+
+    expect(result.description).toBe('edited by super_admin');
+  });
+
+  it('clears subRoom, plan, planX, planY, and locationZone when explicitly set to null on update', async () => {
+    const defect = {
+      defectId: 11,
+      description: 'old',
+      subRoom: { subRoomId: 5 },
+      plan: { planId: 2 },
+      planX: 40,
+      planY: 60,
+      locationZone: 'ผนังฝั่งระเบียง',
+      round: { roundId: 7, status: 'DRAFT' },
+    };
+    defectsRepo.findOneOrFail.mockResolvedValue(defect);
+    defectsRepo.save.mockImplementation((value) => value);
+
+    const result = await service.update(11, {
+      subRoomId: null,
+      planId: null,
+      planX: null,
+      planY: null,
+      locationZone: null,
+    });
+
+    expect(result.subRoom).toBeNull();
+    expect(result.plan).toBeNull();
+    expect(result.planX).toBeNull();
+    expect(result.planY).toBeNull();
+    expect(result.locationZone).toBeNull();
+  });
+
+  it('leaves subRoom and plan fields untouched when omitted (undefined) on update', async () => {
+    const defect = {
+      defectId: 11,
+      description: 'old',
+      subRoom: { subRoomId: 5 },
+      plan: { planId: 2 },
+      planX: 40,
+      planY: 60,
+      locationZone: 'ผนังฝั่งระเบียง',
+      round: { roundId: 7, status: 'DRAFT' },
+    };
+    defectsRepo.findOneOrFail.mockResolvedValue(defect);
+    defectsRepo.save.mockImplementation((value) => value);
+
+    const result = await service.update(11, { severity: 'Major' });
+
+    expect(result.subRoom).toEqual({ subRoomId: 5 });
+    expect(result.plan).toEqual({ planId: 2 });
+    expect(result.planX).toBe(40);
+    expect(result.planY).toBe(60);
+    expect(result.locationZone).toBe('ผนังฝั่งระเบียง');
+  });
+
   it('should allow admin to remove a defect on a submitted round', async () => {
     const defect = {
       defectId: 11,
@@ -890,6 +960,78 @@ describe('DefectsService', () => {
       expect(noteTranslator.translateAndStore).toHaveBeenCalledWith(11, {
         contractorNote: 'ซ่อมเรียบร้อย',
       });
+    });
+  });
+
+  describe('direct Pass/Fail status without contractor', () => {
+    const baseDto = {
+      roundId: 7,
+      subCategoryIds: [1],
+      inspectorId: 1,
+      roomId: 3,
+      floorId: 1,
+      severity: 'Minor',
+      description: 'สีผนังไม่เรียบ',
+    };
+
+    beforeEach(() => {
+      repoMock.findOneByOrFail.mockResolvedValue({
+        roundId: 7,
+        status: 'DRAFT',
+      });
+      repoMock.findBy.mockResolvedValue([{ subCategoryId: 1 }]);
+      roomsRepo.findOneByOrFail.mockResolvedValue({ roomId: 3 });
+      defectsRepo.create.mockImplementation((value) => value);
+      defectsRepo.save.mockImplementation((value) => ({
+        ...value,
+        defectId: 77,
+      }));
+    });
+
+    it('defaults status to pending_repair when omitted on create', async () => {
+      const saved = await service.create(baseDto);
+
+      expect(saved.status).toBe(DefectStatus.PENDING_REPAIR);
+      expect(defectsRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({ status: DefectStatus.PENDING_REPAIR }),
+      );
+    });
+
+    it.each([DefectStatus.VERIFIED, DefectStatus.REJECTED])(
+      'persists explicit initial status "%s" on create without contractor',
+      async (status) => {
+        const saved = await service.create({ ...baseDto, status });
+
+        expect(saved.status).toBe(status);
+        expect(defectsRepo.save).toHaveBeenCalledWith(
+          expect.objectContaining({ status }),
+        );
+      },
+    );
+
+    it('toggles status directly via PATCH without files or contractor updates', async () => {
+      const existing = {
+        defectId: 11,
+        description: 'ผนังร้าว',
+        severity: 'Minor',
+        status: DefectStatus.PENDING_REPAIR,
+        updatedBy: null,
+        contractorImageUrl: null,
+        contractorNote: null,
+        round: { roundId: 7, status: 'DRAFT' },
+      };
+      defectsRepo.findOneOrFail.mockResolvedValue(existing);
+      defectsRepo.save.mockImplementation((value) => value);
+
+      const verified = await service.update(11, {
+        status: DefectStatus.VERIFIED,
+      });
+      expect(verified.status).toBe(DefectStatus.VERIFIED);
+
+      const rejected = await service.update(11, {
+        status: DefectStatus.REJECTED,
+      });
+      expect(rejected.status).toBe(DefectStatus.REJECTED);
     });
   });
 

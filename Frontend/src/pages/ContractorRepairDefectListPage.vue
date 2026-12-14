@@ -260,7 +260,32 @@
           <FilterChipGroup v-model="selectedPlanPosition" :options="filterPlanPosition" class="q-mb-xl" />
 
           <div class="text-weight-medium text-grey-8 q-mb-sm" style="font-size: 14px">{{ t('contractor.repairDefectList.roomTypeLabel') }}</div>
-          <FilterChipGroup v-model="selectedRooms" :options="filterRooms" class="q-mb-lg" />
+          <div class="row q-gutter-sm q-mb-lg">
+            <q-btn
+              unelevated
+              rounded
+              no-caps
+              :color="selectedRooms.length === 0 ? 'primary' : 'grey-2'"
+              :text-color="selectedRooms.length === 0 ? 'white' : 'grey-8'"
+              class="filter-chip-btn"
+              @click="selectedRooms = []"
+            >
+              <span class="text-weight-medium q-px-sm">{{ t('contractor.repairDefectList.all') }}</span>
+            </q-btn>
+            <q-btn
+              v-for="opt in filterRoomOptions"
+              :key="opt.value"
+              unelevated
+              rounded
+              no-caps
+              :color="selectedRooms.includes(opt.value) ? 'primary' : 'grey-2'"
+              :text-color="selectedRooms.includes(opt.value) ? 'white' : 'grey-8'"
+              class="filter-chip-btn"
+              @click="toggleRoomFilter(opt.value)"
+            >
+              <span class="text-weight-medium q-px-sm">{{ opt.label }}</span>
+            </q-btn>
+          </div>
 
           <div class="text-weight-medium text-grey-8 q-mb-sm" style="font-size: 14px">{{ t('contractor.repairDefectList.jobTypeFilterLabel') }}</div>
           <FilterChipGroup v-model="selectedJobTypes" :options="filterJobTypes" class="q-mb-lg" />
@@ -305,6 +330,8 @@ import FilterChipGroup from 'src/components/FilterChipGroup.vue';
 import PlanPositionDialog from 'src/components/PlanPositionDialog.vue';
 import { useQuasar } from 'quasar';
 import { createIconSpinner } from 'src/composables/useIconSpinner';
+import { countUniqueSpaces } from 'src/utils/defectGrouping';
+import { formatLocation } from 'src/utils/location';
 
 const $q = useQuasar();
 const repairListSpinner = createIconSpinner('build');
@@ -364,7 +391,12 @@ onMounted(async () => {
   }
 });
 
-const filterRooms = computed(() => [t('contractor.repairDefectList.all'), ...rooms.value.map((r) => r.name)]);
+const filterRoomOptions = computed(() =>
+  rooms.value.map((r) => ({
+    value: r.spaceKey,
+    label: formatLocation([r.name, r.floor]),
+  })),
+);
 const filterFloors = computed(() => [
   t('contractor.repairDefectList.all'),
   ...Array.from(new Set(rooms.value.map((r) => r.floor).filter((floor) => floor && floor !== '-'))),
@@ -407,6 +439,15 @@ const activeFilterCount = computed(() => {
   return count;
 });
 
+function toggleRoomFilter(spaceKey: string) {
+  const idx = selectedRooms.value.indexOf(spaceKey);
+  if (idx >= 0) {
+    selectedRooms.value = selectedRooms.value.filter((k) => k !== spaceKey);
+  } else {
+    selectedRooms.value = [...selectedRooms.value, spaceKey];
+  }
+}
+
 const showPlanDialog = ref(false);
 const activeDefect = ref<DefectItem | null>(null);
 
@@ -425,8 +466,20 @@ const baseItems = computed((): DefectItem[] =>
 );
 
 const stats = computed(() => ({
-  rooms: roomId.value ? 1 : rooms.value.length,
-  jobTypes: [...new Set(baseItems.value.map((d: DefectItem) => d.jobType))].length,
+  rooms: roomId.value
+    ? (baseItems.value.length > 0 ? 1 : 0)
+    : countUniqueSpaces(
+        baseItems.value.map((d) => ({
+          floor: d.floorId != null ? { floorId: d.floorId } : null,
+          room: d.masterRoomId != null ? { roomId: d.masterRoomId } : null,
+          subRoom: d.subRoomId != null ? { subRoomId: d.subRoomId } : null,
+        })),
+      ),
+  jobTypes: new Set(
+    baseItems.value
+      .flatMap((d: DefectItem) => d.categoryNames)
+      .filter((name) => Boolean(name) && name !== '-'),
+  ).size,
   total: baseItems.value.length,
   passed: baseItems.value.filter((d: DefectItem) => d.status === 'verified' || d.status === 'repaired').length,
   failed: baseItems.value.filter((d: DefectItem) => d.status === 'rejected' || d.status === 'pending_repair').length,
@@ -448,8 +501,7 @@ const defectItems = computed(() => {
       item.tags.some((tag) => tag.toLowerCase().includes(q));
     const matchRoom =
       selectedRooms.value.length === 0 ||
-      selectedRooms.value.includes(t('contractor.repairDefectList.all')) ||
-      selectedRooms.value.some((r) => item.location.startsWith(r.split(',')[0] ?? ''));
+      selectedRooms.value.includes(item.spaceKey);
     const matchJob =
       selectedJobTypes.value.length === 0 ||
       selectedJobTypes.value.includes(t('contractor.repairDefectList.all')) ||
@@ -458,6 +510,10 @@ const defectItems = computed(() => {
       selectedFloors.value.length === 0 ||
       selectedFloors.value.includes(t('contractor.repairDefectList.all')) ||
       selectedFloors.value.includes(rooms.value.find((r) => r.id === item.roomId)?.floor ?? '');
+    const matchSeverity =
+      selectedSeverities.value.length === 0 ||
+      selectedSeverities.value.includes(t('contractor.repairDefectList.all')) ||
+      selectedSeverities.value.includes(item.severity ?? '');
     const matchStatus =
       selectedStatuses.value.length === 0 ||
       selectedStatuses.value.includes(statusLabel(item.status));
@@ -465,7 +521,7 @@ const defectItems = computed(() => {
       selectedPlanPosition.value.length === 0 ||
       (selectedPlanPosition.value.includes(t('contractor.repairDefectList.hasPlanPosition')) && item.planId != null) ||
       (selectedPlanPosition.value.includes(t('contractor.repairDefectList.noPlanPosition')) && item.planId == null);
-    return matchSearch && matchRoom && matchJob && matchFloor && matchPlanPosition && matchStatus;
+    return matchSearch && matchRoom && matchJob && matchFloor && matchSeverity && matchPlanPosition && matchStatus;
   });
 
   if (sortOrder.value === 'newest') {
@@ -565,6 +621,10 @@ const goToDetail = (item: DefectItem) => {
   overflow-y: auto;
 }
 .sort-toggle-btn {
+  min-width: fit-content;
+  border: 1px solid #e0e0e0;
+}
+.filter-chip-btn {
   min-width: fit-content;
   border: 1px solid #e0e0e0;
 }

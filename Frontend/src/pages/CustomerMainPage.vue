@@ -329,7 +329,13 @@
     </q-dialog>
 
     <!-- PDF Report Preview Dialog -->
-    <q-dialog v-model="showReportDialog" maximized transition-show="slide-up" transition-hide="slide-down">
+    <q-dialog
+      v-model="showReportDialog"
+      maximized
+      transition-show="slide-up"
+      transition-hide="slide-down"
+      @hide="initialReportStatus = null"
+    >
       <q-card class="bg-grey-3 column">
         <q-toolbar class="bg-white text-dark shadow-2 z-top">
           <q-btn flat round dense icon="close" v-close-popup />
@@ -384,6 +390,7 @@
             :defects="filteredPdfDefects"
             :summaryItems="pdfSummaryItems"
             :check-freshness="true"
+            :initial-report-status="activeCategoryFilter.length ? null : initialReportStatus"
             :link-token="linkToken"
           />
         </q-card-section>
@@ -566,6 +573,11 @@ const isLoadingByCategory = ref(false);
 
 const showReportDialog = ref(false);
 const pdfReportRef = ref<InstanceType<typeof DefectReport> | null>(null);
+const initialReportStatus = ref<{
+  url: string | null;
+  generatedAt?: string | null;
+  isStale: boolean;
+} | null>(null);
 
 // [] = export ทั้งหมด, non-empty = export เฉพาะ categoryId ที่เลือก
 const activeCategoryFilter = ref<number[]>([]);
@@ -592,22 +604,36 @@ const filteredPdfDefects = computed(() => {
   );
 });
 
-async function ensurePdfDataLoaded(loadingRef: typeof isLoadingExportAll) {
+async function ensurePdfDataLoaded(
+  loadingRef: typeof isLoadingExportAll,
+  { prefetchReport = false } = {},
+) {
   const roundId = latestRound.value?.roundId;
   if (!roundId) {
     $q.notify({ type: 'warning', message: t('customer.main.noRoundData') });
     return false;
   }
   loadingRef.value = true;
+  initialReportStatus.value = null;
   try {
-    const [roundRes, defectsRes, summaryRes] = await Promise.all([
+    const [roundRes, defectsRes, summaryRes, reportStatus] = await Promise.all([
       api.get(`/inspection-rounds/${roundId}`, { params: linkParams.value }),
       api.get(`/defects/round/${roundId}`, { params: linkParams.value }),
       api.get(`/inspection-summary-items/round/${roundId}`, { params: linkParams.value }),
+      prefetchReport
+        ? api
+            .get<{ url: string | null; generatedAt?: string | null; isStale: boolean }>(
+              `/inspection-rounds/${roundId}/report`,
+              { params: { lang: locale.value, ...linkParams.value } },
+            )
+            .then((res) => res.data)
+            .catch(() => null)
+        : Promise.resolve(null),
     ]);
     pdfRound.value = roundRes.data;
     pdfDefects.value = defectsRes.data;
     pdfSummaryItems.value = summaryRes.data;
+    initialReportStatus.value = reportStatus;
     return true;
   } catch (e) {
     console.error(e);
@@ -620,7 +646,7 @@ async function ensurePdfDataLoaded(loadingRef: typeof isLoadingExportAll) {
 
 async function handleExportAll() {
   activeCategoryFilter.value = [];
-  if (!(await ensurePdfDataLoaded(isLoadingExportAll))) return;
+  if (!(await ensurePdfDataLoaded(isLoadingExportAll, { prefetchReport: true }))) return;
   showReportDialog.value = true;
 }
 

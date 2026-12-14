@@ -98,14 +98,14 @@
         </div>
 
         <div class="row justify-center q-py-sm">
-          <img loading="eager" :src="reportLogo" style="height: 100px; object-fit: contain" />
+          <img :loading="imgLoading" :src="reportLogo" style="height: 100px; object-fit: contain" />
         </div>
 
         <!-- รูปปกแสดงเต็มภาพ (contain) มีรูปเดียวกันเบลอเป็นพื้นหลังเติมช่องว่าง — เหมือนหน้าดูงาน ไม่ถูกตัดขอบ -->
         <div class="row justify-center q-mb-sm">
           <div class="cover-frame">
-            <img loading="eager" :src="coverImageSrc" class="cover-img-bg" />
-            <img loading="eager" :src="coverImageSrc" class="cover-img-fg" />
+            <img :loading="imgLoading" :src="coverImageSrc" class="cover-img-bg" />
+            <img :loading="imgLoading" :src="coverImageSrc" class="cover-img-fg" />
           </div>
         </div>
 
@@ -182,14 +182,14 @@
           </div>
         </div>
 
-        <div class="row q-col-gutter-sm q-px-md q-mb-sm">
-          <div v-for="stat in summaryStats" :key="stat.label" class="col-2">
-            <div class="text-center q-pa-sm stat-card">
-              <div class="text-caption" style="font-size: 10px">
+        <div class="row q-col-gutter-xs q-px-md q-mb-sm">
+          <div v-for="stat in summaryStats" :key="stat.key" class="col">
+            <div class="text-center q-pa-xs stat-card full-height">
+              <div class="text-caption" style="font-size: 9.5px; line-height: 1.2">
                 {{ stat.label }}
               </div>
               <div class="text-h6 text-bold" :style="`color: ${stat.color}`">{{ stat.value }}</div>
-              <div class="text-caption" style="font-size: 10px">{{ t('reports.defect.itemsSuffix') }}</div>
+              <div class="text-caption" style="font-size: 9.5px">{{ t('reports.defect.itemsSuffix') }}</div>
             </div>
           </div>
         </div>
@@ -212,7 +212,7 @@
           <div class="category-table">
             <div
               v-for="row in categoryTableRows"
-              :key="row.name"
+              :key="row.key"
               class="category-table-row"
               :class="{ 'category-table-row-other': row.isOther }"
             >
@@ -229,7 +229,7 @@
           <div class="col-6">
             <div class="section-title q-mb-xs">{{ t('reports.defect.defectsByFloor') }}</div>
             <div class="mini-chart">
-              <div v-for="f in floorCounts" :key="f.name" class="mini-bar-col">
+              <div v-for="f in floorCounts" :key="f.floorId" class="mini-bar-col">
                 <div class="mini-bar-count">{{ f.count }}</div>
                 <div
                   class="mini-bar"
@@ -271,13 +271,13 @@
         <div class="pdf-footer">
           <span>© 2026, {{ branch?.branchName }}</span>
           <div class="footer-contacts">
-            <img loading="eager" :src="LineLogo" style="height: 16px" />
+            <img :loading="imgLoading" :src="LineLogo" style="height: 16px" />
             <span>{{ branch?.line }},</span>
-            <img loading="eager" :src="FacebookLogo" style="height: 16px" />
+            <img :loading="imgLoading" :src="FacebookLogo" style="height: 16px" />
             <span>{{ branch?.facebook }},</span>
-            <img loading="eager" :src="CallLogo" style="height: 16px" />
+            <img :loading="imgLoading" :src="CallLogo" style="height: 16px" />
             <span>{{ branch?.phoneNumber }},</span>
-            <img loading="eager" :src="GmailLogo" style="height: 12px" />
+            <img :loading="imgLoading" :src="GmailLogo" style="height: 12px" />
             <span> {{ branch?.mailAddress }} </span>
           </div>
         </div>
@@ -338,13 +338,13 @@
         <div class="pdf-footer">
           <span>© 2026, {{ branch?.branchName }}</span>
           <div class="footer-contacts">
-            <img loading="eager" :src="LineLogo" style="height: 16px" />
+            <img :loading="imgLoading" :src="LineLogo" style="height: 16px" />
             <span>{{ branch?.line }},</span>
-            <img loading="eager" :src="FacebookLogo" style="height: 16px" />
+            <img :loading="imgLoading" :src="FacebookLogo" style="height: 16px" />
             <span>{{ branch?.facebook }},</span>
-            <img loading="eager" :src="CallLogo" style="height: 16px" />
+            <img :loading="imgLoading" :src="CallLogo" style="height: 16px" />
             <span>{{ branch?.phoneNumber }},</span>
-            <img loading="eager" :src="GmailLogo" style="height: 12px" />
+            <img :loading="imgLoading" :src="GmailLogo" style="height: 12px" />
             <span> {{ branch?.mailAddress }} </span>
           </div>
         </div>
@@ -373,43 +373,33 @@
           <div v-for="defect in chunk" :key="defect.defectId" class="defect-card">
             <div class="badge-id">#{{ defect.roundDefectNumber ?? defect.defectId }}</div>
             <div class="badge-main" style="background: #ef4444">{{ defect.severity }}</div>
-            <img loading="eager" :src="resolveImageUrl(defect.imageUrl, 'https://via.placeholder.com/400x300?text=No+Image', defectThumbWidth)" class="defect-img" />
+            <img :loading="imgLoading" :src="resolveImageUrl(defect.imageUrl, 'https://via.placeholder.com/400x300?text=No+Image', defectThumbWidth)" class="defect-img" />
             <div class="card-body">
               <div class="room-title">{{ getRoomShortName(defect) }}</div>
               <div class="info-grid">
                 <span class="label">{{ t('reports.defect.jobTypeLabel') }}</span>
-                <span>{{ localizedName(defect.subCategories?.[0]?.category) }}</span>
+                <span>{{ defectCategoriesLabel(defect) }}</span>
                 <span class="label">{{ t('reports.defect.itemsLabel') }}</span>
                 <span>{{ defect.subCategories?.map((s) => localizedName(s)).join(', ') }}</span>
                 <span class="label">{{ t('reports.defect.noteLabel') }}</span>
                 <span>{{ defectNote(defect) }}</span>
                 <span class="label">{{ t('reports.defect.statusLabel') }}</span>
-                <span>
-                  {{
-                    defect.status === 'pending_repair'
-                      ? t('reports.defect.statusPendingRepair')
-                      : defect.status === 'rejected'
-                        ? t('reports.defect.statusRejected')
-                        : defect.status === 'verified'
-                          ? t('reports.defect.statusVerified')
-                          : defect.status
-                  }}
-                </span>
+                <span>{{ defectStatusLabel(defect.status) }}</span>
               </div>
-              <img loading="eager" :src="reportLogo" class="card-logo-watermark-img" />
+              <img :loading="imgLoading" :src="reportLogo" class="card-logo-watermark-img" />
             </div>
           </div>
         </div>
         <div class="pdf-footer">
           <span>© 2026, {{ branch?.branchName }}</span>
           <div class="footer-contacts">
-            <img loading="eager" :src="LineLogo" style="height: 16px" />
+            <img :loading="imgLoading" :src="LineLogo" style="height: 16px" />
             <span>{{ branch?.line }},</span>
-            <img loading="eager" :src="FacebookLogo" style="height: 16px" />
+            <img :loading="imgLoading" :src="FacebookLogo" style="height: 16px" />
             <span>{{ branch?.facebook }},</span>
-            <img loading="eager" :src="CallLogo" style="height: 16px" />
+            <img :loading="imgLoading" :src="CallLogo" style="height: 16px" />
             <span>{{ branch?.phoneNumber }},</span>
-            <img loading="eager" :src="GmailLogo" style="height: 12px" />
+            <img :loading="imgLoading" :src="GmailLogo" style="height: 12px" />
             <span> {{ branch?.mailAddress }} </span>
           </div>
         </div>
@@ -436,7 +426,7 @@
           {{ t('reports.defect.defectListTitle') }}
         </div>
 
-        <div v-for="group in page" :key="group.roomName" class="q-mb-sm">
+        <div v-for="group in page" :key="group.groupKey" class="q-mb-sm">
           <div
             class="text-center text-bold q-py-xs q-mb-sm"
             style="background: #e3f2fd; border-radius: 8px; font-size: 13px"
@@ -452,19 +442,19 @@
               >
                 {{ defect.severity }}
               </div>
-              <img loading="eager" :src="resolveImageUrl(defect.imageUrl, 'https://via.placeholder.com/400x300?text=No+Image', defectThumbWidth)" class="defect-img" />
+              <img :loading="imgLoading" :src="resolveImageUrl(defect.imageUrl, 'https://via.placeholder.com/400x300?text=No+Image', defectThumbWidth)" class="defect-img" />
               <div class="card-body">
                 <div class="info-grid">
                   <span class="label">{{ t('reports.defect.jobTypeLabel') }}</span>
-                  <span>{{ localizedName(defect.subCategories?.[0]?.category) }}</span>
+                  <span>{{ defectCategoriesLabel(defect) }}</span>
                   <span class="label">{{ t('reports.defect.itemsLabel') }}</span>
                   <span>{{ defect.subCategories?.map((s) => localizedName(s)).join(', ') }}</span>
                   <span class="label">{{ t('reports.defect.noteLabel') }}</span>
                   <span>{{ defectNote(defect) }}</span>
                   <span class="label">{{ t('reports.defect.statusLabel') }}</span>
-                  <span>{{ defect.status === 'pending_repair' ? t('reports.defect.statusPendingRepair') : defect.status }}</span>
+                  <span>{{ defectStatusLabel(defect.status) }}</span>
                 </div>
-                <img loading="eager" :src="reportLogo" class="card-logo-watermark-img" />
+                <img :loading="imgLoading" :src="reportLogo" class="card-logo-watermark-img" />
               </div>
             </div>
           </div>
@@ -490,13 +480,13 @@
         <div class="pdf-footer">
           <span>© 2026, {{ branch?.branchName }}</span>
           <div class="footer-contacts">
-            <img loading="eager" :src="LineLogo" style="height: 16px" />
+            <img :loading="imgLoading" :src="LineLogo" style="height: 16px" />
             <span>{{ branch?.line }},</span>
-            <img loading="eager" :src="FacebookLogo" style="height: 16px" />
+            <img :loading="imgLoading" :src="FacebookLogo" style="height: 16px" />
             <span>{{ branch?.facebook }},</span>
-            <img loading="eager" :src="CallLogo" style="height: 16px" />
+            <img :loading="imgLoading" :src="CallLogo" style="height: 16px" />
             <span>{{ branch?.phoneNumber }},</span>
-            <img loading="eager" :src="GmailLogo" style="height: 12px" />
+            <img :loading="imgLoading" :src="GmailLogo" style="height: 12px" />
             <span> {{ branch?.mailAddress }} </span>
           </div>
         </div>
@@ -554,8 +544,8 @@
               <img
                 v-for="url in topic.photos"
                 :key="url"
-                loading="eager"
-                :src="resolveImageUrl(url, '', 400)"
+                :loading="imgLoading"
+                :src="resolveImageUrl(url, '', summaryThumbWidth)"
                 class="summary-evidence-photo"
               />
             </div>
@@ -564,13 +554,13 @@
         <div class="pdf-footer">
           <span>© 2026, {{ branch?.branchName }}</span>
           <div class="footer-contacts">
-            <img loading="eager" :src="LineLogo" style="height: 16px" />
+            <img :loading="imgLoading" :src="LineLogo" style="height: 16px" />
             <span>{{ branch?.line }},</span>
-            <img loading="eager" :src="FacebookLogo" style="height: 16px" />
+            <img :loading="imgLoading" :src="FacebookLogo" style="height: 16px" />
             <span>{{ branch?.facebook }},</span>
-            <img loading="eager" :src="CallLogo" style="height: 16px" />
+            <img :loading="imgLoading" :src="CallLogo" style="height: 16px" />
             <span>{{ branch?.phoneNumber }},</span>
-            <img loading="eager" :src="GmailLogo" style="height: 12px" />
+            <img :loading="imgLoading" :src="GmailLogo" style="height: 12px" />
             <span> {{ branch?.mailAddress }} </span>
           </div>
         </div>
@@ -616,8 +606,8 @@
             <!-- canvas หดตามขนาดรูปพอดี: planX/planY เป็น % ของตัวรูป (PlanPositionDialog) หมุดต้องอ้างกรอบเดียวกัน -->
             <div class="report-plan-canvas">
               <img
-                loading="eager"
-                :src="resolveImageUrl(planPage.plan.imageUrl, 'https://via.placeholder.com/800x600?text=No+Plan+Image')"
+                :loading="imgLoading"
+                :src="resolveImageUrl(planPage.plan.imageUrl, 'https://via.placeholder.com/800x600?text=No+Plan+Image', featureThumbWidth)"
                 class="report-plan-image"
                 @load="onPlanImageLoad(planPage.plan.planId, $event)"
               />
@@ -695,13 +685,13 @@
         <div class="pdf-footer">
           <span>© 2026, {{ branch?.branchName }}</span>
           <div class="footer-contacts">
-            <img loading="eager" :src="LineLogo" style="height: 16px" />
+            <img :loading="imgLoading" :src="LineLogo" style="height: 16px" />
             <span>{{ branch?.line }},</span>
-            <img loading="eager" :src="FacebookLogo" style="height: 16px" />
+            <img :loading="imgLoading" :src="FacebookLogo" style="height: 16px" />
             <span>{{ branch?.facebook }},</span>
-            <img loading="eager" :src="CallLogo" style="height: 16px" />
+            <img :loading="imgLoading" :src="CallLogo" style="height: 16px" />
             <span>{{ branch?.phoneNumber }},</span>
-            <img loading="eager" :src="GmailLogo" style="height: 12px" />
+            <img :loading="imgLoading" :src="GmailLogo" style="height: 12px" />
             <span> {{ branch?.mailAddress }} </span>
           </div>
         </div>
@@ -789,13 +779,13 @@
         <div class="pdf-footer">
           <span>© 2026, {{ branch?.branchName }}</span>
           <div class="footer-contacts">
-            <img loading="eager" :src="LineLogo" style="height: 16px" />
+            <img :loading="imgLoading" :src="LineLogo" style="height: 16px" />
             <span>{{ branch?.line }},</span>
-            <img loading="eager" :src="FacebookLogo" style="height: 16px" />
+            <img :loading="imgLoading" :src="FacebookLogo" style="height: 16px" />
             <span>{{ branch?.facebook }},</span>
-            <img loading="eager" :src="CallLogo" style="height: 16px" />
+            <img :loading="imgLoading" :src="CallLogo" style="height: 16px" />
             <span>{{ branch?.phoneNumber }},</span>
-            <img loading="eager" :src="GmailLogo" style="height: 12px" />
+            <img :loading="imgLoading" :src="GmailLogo" style="height: 12px" />
             <span> {{ branch?.mailAddress }} </span>
           </div>
         </div>
@@ -805,11 +795,35 @@
   </div>
 </template>
 
+<script lang="ts">
+// เก็บเวลาเริ่มรอสร้าง PDF ต่อ (roundId:locale) ข้ามการปิด/เปิด dialog เพื่อไม่ให้นับถอยหลังปุ่ม "พิมพ์แทน" ใหม่จาก 0
+const generatingSinceByKey = new Map<string, number>();
+</script>
+
 <script setup lang="ts">
 import { ref, computed, readonly, onMounted, onUnmounted, nextTick, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { api } from 'src/boot/axios';
 import messages from 'src/i18n';
+import type { InspectionRound, Defect, InspectionSummaryItem, HousePlan } from 'src/models';
+import { clusterPlanPins } from 'src/utils/planPinClusters';
+import { planNameFor } from 'src/utils/planNames';
+import PoysianLogo from 'src/assets/Logos/Poysian.png';
+import LineLogo from 'src/assets/Logos/LINE.png';
+import FacebookLogo from 'src/assets/Logos/Facebook.png';
+import CallLogo from 'src/assets/Logos/Call.png';
+import GmailLogo from 'src/assets/Logos/Gmail.png';
+import { useBranchStore } from 'src/stores/useBranch';
+import { formatLocation } from 'src/utils/location';
+import { coordinatorOf } from 'src/utils/coordinator';
+import { formatSpaceTitle, getSpaceKey } from 'src/utils/defectGrouping';
+import {
+  resolveImageUrl as resolveStorageUrl,
+  thumbUrl,
+  type ThumbWidth,
+} from 'src/utils/thumb';
+
+const apiUrl = import.meta.env.VITE_API_URL;
 
 // ภาษาของรายงานแยกจากภาษาของระบบ: เริ่มจากภาษาระบบ (หรือ ?lang= ของหน้า print) แล้วสลับเองได้จากปุ่มบนรายงาน
 // โดยไม่เปลี่ยนภาษาของเมนู/หน้าที่ครอบอยู่ — t, locale และชื่อสองภาษาทั้งหมดในไฟล์นี้จึงอ้างจาก scope ของคอมโพเนนต์นี้
@@ -836,19 +850,7 @@ function pickLocalized(th: string | null | undefined, en: string | null | undefi
 function localizedName(item: { name?: string | null; nameEn?: string | null } | null | undefined): string {
   return pickLocalized(item?.name, item?.nameEn);
 }
-import type { InspectionRound, Defect, InspectionSummaryItem, HousePlan } from 'src/models';
-import { clusterPlanPins } from 'src/utils/planPinClusters';
-import { planNameFor } from 'src/utils/planNames';
-import PoysianLogo from 'src/assets/Logos/Poysian.png';
-import LineLogo from 'src/assets/Logos/LINE.png';
-import FacebookLogo from 'src/assets/Logos/Facebook.png';
-import CallLogo from 'src/assets/Logos/Call.png';
-import GmailLogo from 'src/assets/Logos/Gmail.png';
-const apiUrl = import.meta.env.VITE_API_URL;
 
-import { useBranchStore } from 'src/stores/useBranch';
-import { formatLocation } from 'src/utils/location';
-import { coordinatorOf } from 'src/utils/coordinator';
 const branchStore = useBranchStore();
 // ใช้ข้อมูลสาขาที่มากับ round ก่อน — หน้า print ของ Puppeteer ไม่ได้โหลด branch store ทำให้ footer ว่าง
 const branch = computed(
@@ -872,20 +874,18 @@ const LEGACY_IMAGE_REPLACEMENTS: Record<string, string> = {
 
 // ต้นฉบับใน Storage เก็บที่ 1920px ซึ่งใหญ่กว่าที่หน้านี้แสดงจริงหลายเท่า พอฝังลง PDF ที่มีรูป
 // หลายร้อยใบ ไฟล์จะทะลุเพดานอัปโหลดของ Storage จนสร้างรายงานไม่สำเร็จ — ส่ง width มาด้วยเพื่อขอ
-// รูปย่อจาก backend แทน (ดู ImagesController) ต้นฉบับยังอยู่ครบ แค่ไม่เอามาฝังในเล่ม
-const STORAGE_PUBLIC_PREFIX = '/storage/v1/object/public/';
+// รูปย่อผ่าน thumbUrl() (ใน Puppeteer จะอ่านจาก window.__REPORT_THUMB_MAP__ ตรงๆ ข้าม 302 redirect)
 const resolveImageUrl = (
   url: string | null | undefined,
   placeholder = '',
-  width?: number,
+  width?: ThumbWidth,
 ): string => {
   if (!url) return placeholder;
-  const replacement = LEGACY_IMAGE_REPLACEMENTS[url];
-  const resolved =
-    replacement ?? (/^(https?:|data:|blob:)/.test(url) ? url : `${apiUrl}${url}`);
-
-  if (!width || !resolved.includes(STORAGE_PUBLIC_PREFIX)) return resolved;
-  return `${apiUrl}/images/thumb?w=${width}&src=${encodeURIComponent(resolved)}`;
+  const candidate = LEGACY_IMAGE_REPLACEMENTS[url] ?? url;
+  if (width) {
+    return thumbUrl(candidate, width) ?? placeholder;
+  }
+  return resolveStorageUrl(candidate) ?? placeholder;
 };
 
 const props = withDefaults(
@@ -897,11 +897,20 @@ const props = withDefaults(
     // (Admin/Customer/Inspector) ห้ามเปิดใน PrintDefectReportPage.vue เพราะ Puppeteer จะ screenshot
     // banner นี้ติดไปในตัว PDF ด้วย
     checkFreshness?: boolean;
+    // ผลเช็ค /inspection-rounds/:id/report ที่หน้าแม่ยิงขนานตอนกดเปิดรายงาน เพื่อให้ปุ่มดาวน์โหลดพร้อมทันทีเมื่อมี cache
+    initialReportStatus?: {
+      url: string | null;
+      generatedAt?: string | null;
+      isStale: boolean;
+    } | null;
     // token จากลิงก์ลูกค้า/ผู้รับเหมา — ส่งไปกับ /report เพราะคนกลุ่มนี้ไม่มี Bearer (ดู RoundAccessGuard)
     linkToken?: string | null;
   }>(),
-  { checkFreshness: false, linkToken: null },
+  { checkFreshness: false, initialReportStatus: null, linkToken: null },
 );
+
+// พรีวิวโต้ตอบใช้ lazy เพื่อไม่ให้รูปหลายร้อยใบยิงพร้อมกันแย่ง socket ของ /report; หน้า print ของ Puppeteer ใช้ eager
+const imgLoading = computed<'lazy' | 'eager'>(() => (props.checkFreshness ? 'lazy' : 'eager'));
 
 interface SummaryAnswerValue {
   th: string;
@@ -975,15 +984,17 @@ const stickerLegend = computed<StickerMeta[]>(() => [
     description: t('reports.defect.categories.other.description'),
   },
 ]);
-// รายงานที่ defect ไม่เยอะใช้รูปย่อละเอียดกว่า (รูปคมขึ้น) ส่วนเล่มใหญ่ลดลงเพื่อไม่ให้ไฟล์ PDF ทะลุเพดานอัปโหลด
-// ต้องตรงกับ defectThumbWidthFor ใน reports.service.ts ไม่งั้นรูปย่อที่ warm ไว้ไม่ถูกใช้ แล้วหน้า print ต้องย่อเองตอนโหลด
-const HIGH_QUALITY_MAX_DEFECTS = 40;
-const defectThumbWidth = computed(() => (props.defects.length <= HIGH_QUALITY_MAX_DEFECTS ? 900 : 600));
+// ใช้ความกว้างรูปย่อ 720px คงที่ทั้งรูป defect และรูปหลักฐานสรุป (ต้องตรงกับ reports.service.ts / storage.service.ts)
+// รูปหน้าปกและแปลนบ้านใช้ 1200px เพื่อให้คมชัดเวลาซูมแต่ไม่ดึงต้นฉบับหลาย MB
+const defectThumbWidth: ThumbWidth = 720;
+const summaryThumbWidth: ThumbWidth = 720;
+const featureThumbWidth: ThumbWidth = 1200;
 
 const coverImageSrc = computed(() =>
   resolveImageUrl(
     props.round.job.projectImageUrl,
     'https://images.unsplash.com/photo-1570129477492-45c003edd2be?w=600',
+    featureThumbWidth,
   ),
 );
 
@@ -1112,18 +1123,23 @@ const reportUrl = ref<string | null>(null);
 // unavailable = เช็คเสร็จแต่ไม่มีไฟล์และไม่มีอะไรกำลังสร้าง (รอบเก่า/อนุมัติแล้วไม่มี cache/เช็คพัง) → ต้อง export ฝั่ง client
 type ReportState = 'checking' | 'generating' | 'ready' | 'unavailable';
 const reportState = ref<ReportState>('checking');
-const isGenerating = computed(() => reportState.value === 'generating');
+// แสดง spinner ทั้งตอน checking และ generating เพื่อไม่ให้ปุ่มดูค้าง/กดไม่ได้โดยไม่มีสัญญาณบอก
+const isGenerating = computed(
+  () => reportState.value === 'checking' || reportState.value === 'generating',
+);
 const canClientExport = computed(() => reportState.value === 'unavailable');
 let freshnessTimer: ReturnType<typeof setTimeout> | null = null;
+let printInsteadTimer: ReturnType<typeof setTimeout> | null = null;
 // backend ตอบ stale แต่ไม่มี URL ค้างนานเกินนี้ (เช่น Puppeteer พัง) → เลิกรอ เปิดทาง export ฝั่ง client
 const GENERATING_TIMEOUT_MS = 90_000;
-// รอไฟล์ (generating) นานเกินนี้ → โชว์ทางเลือกรอง "พิมพ์จากหน้าเว็บแทน" ให้คนที่ไม่อยากรอ
+// รอไฟล์ (generating) นานเกิน 5 วิ → โชว์ทางเลือกรอง "พิมพ์จากหน้าเว็บแทน" ให้คนที่ไม่อยากรอ
 // (ปุ่มหลักยังรอไฟล์จริง เพราะการพิมพ์จากหน้าเว็บใช้ไม่ได้ดีบน iOS)
-const PRINT_INSTEAD_AFTER_MS = 10_000;
-// ระหว่างรอไฟล์ poll ถี่ขึ้นเพื่อให้ปุ่มพร้อมเร็วที่สุดหลังไฟล์เสร็จ; ช่วงอื่นใช้จังหวะปกติ
-const POLL_GENERATING_MS = 3_000;
+const PRINT_INSTEAD_AFTER_MS = 5_000;
+// 15 วิแรกที่กำลังสร้าง poll ถี่ขึ้น (1.5 วิ) เพื่อให้ปุ่มพร้อมเร็วที่สุด จากนั้นผ่อนเป็น 3 วิ; ช่วงอื่น 8 วิ
+const POLL_GENERATING_FAST_MS = 1_500;
+const POLL_GENERATING_FAST_WINDOW_MS = 15_000;
+const POLL_GENERATING_SLOW_MS = 3_000;
 const POLL_IDLE_MS = 8_000;
-let generatingSince: number | null = null;
 const canPrintInstead = ref(false);
 let resizeObserver: ResizeObserver | null = null;
 
@@ -1131,9 +1147,83 @@ function onWindowResize() {
   updateReportHeight();
 }
 
+function reportStatusKey(): string {
+  return `${props.round.roundId}:${locale.value}`;
+}
+
+function clearPrintInsteadTimer() {
+  if (printInsteadTimer) {
+    clearTimeout(printInsteadTimer);
+    printInsteadTimer = null;
+  }
+}
+
+function syncPrintInsteadTimer(startedAt: number) {
+  clearPrintInsteadTimer();
+  const remaining = PRINT_INSTEAD_AFTER_MS - (Date.now() - startedAt);
+  if (remaining <= 0) {
+    canPrintInstead.value = true;
+    return;
+  }
+  canPrintInstead.value = false;
+  printInsteadTimer = setTimeout(() => {
+    printInsteadTimer = null;
+    if (reportState.value === 'generating') {
+      canPrintInstead.value = true;
+    }
+  }, remaining);
+}
+
+function nextPollDelayMs(): number {
+  if (reportState.value !== 'generating') return POLL_IDLE_MS;
+  const startedAt = generatingSinceByKey.get(reportStatusKey());
+  const waited = startedAt !== undefined ? Date.now() - startedAt : 0;
+  return waited < POLL_GENERATING_FAST_WINDOW_MS
+    ? POLL_GENERATING_FAST_MS
+    : POLL_GENERATING_SLOW_MS;
+}
+
+function applyReportStatus(data: { url: string | null; isStale: boolean }): boolean {
+  const key = reportStatusKey();
+  reportUrl.value = data.url ?? null;
+  if (reportUrl.value) {
+    reportState.value = 'ready';
+    generatingSinceByKey.delete(key);
+    clearPrintInsteadTimer();
+    canPrintInstead.value = false;
+  } else if (data.isStale) {
+    let startedAt = generatingSinceByKey.get(key);
+    if (startedAt === undefined) {
+      startedAt = Date.now();
+      generatingSinceByKey.set(key, startedAt);
+    }
+    const waited = Date.now() - startedAt;
+    if (waited >= GENERATING_TIMEOUT_MS) {
+      reportState.value = 'unavailable';
+      clearPrintInsteadTimer();
+      canPrintInstead.value = false;
+    } else {
+      reportState.value = 'generating';
+      syncPrintInsteadTimer(startedAt);
+    }
+  } else {
+    reportState.value = 'unavailable';
+    generatingSinceByKey.delete(key);
+    clearPrintInsteadTimer();
+    canPrintInstead.value = false;
+  }
+  isReportStale.value = data.isStale;
+  return data.isStale && reportState.value !== 'unavailable';
+}
+
+// Seed สถานะเริ่มต้นทันทีถ้าหน้าแม่ยิง /report ขนานมาแล้ว เพื่อให้ปุ่มดาวน์โหลดพร้อมตั้งแต่วินาทีแรกที่เปิด dialog
+const initialNeedsPolling =
+  props.checkFreshness && props.initialReportStatus
+    ? applyReportStatus(props.initialReportStatus)
+    : null;
+
 // เทียบ hash ข้อมูล defect สดกับ hash ตอน generate PDF/AI summary ครั้งล่าสุด (backend คำนวณให้
-// ผ่าน isStale — ดู ReportsService.getCachedReportUrl) ระหว่างรอ debounce 30 วิ + เวลา render จริง
-// คนที่กดเข้ามาดูจะเห็นสรุป/PDF เก่าอยู่ เลย poll เตือนไว้กันงงว่าทำไมข้อมูลไม่ตรงกับที่เพิ่งแก้
+// ผ่าน isStale — ดู ReportsService.getCachedReportUrl)
 async function checkReportFreshness() {
   try {
     const { data } = await api.get<{ url: string | null; isStale: boolean }>(
@@ -1145,25 +1235,11 @@ async function checkReportFreshness() {
         },
       },
     );
-    reportUrl.value = data.url ?? null;
-    if (reportUrl.value) {
-      reportState.value = 'ready';
-      generatingSince = null;
-    } else if (data.isStale) {
-      generatingSince ??= Date.now();
-      const waited = Date.now() - generatingSince;
-      reportState.value = waited >= GENERATING_TIMEOUT_MS ? 'unavailable' : 'generating';
-      canPrintInstead.value = reportState.value === 'generating' && waited >= PRINT_INSTEAD_AFTER_MS;
-    } else {
-      reportState.value = 'unavailable';
-      generatingSince = null;
-    }
-    if (reportState.value !== 'generating') canPrintInstead.value = false;
-    isReportStale.value = data.isStale;
-    return data.isStale;
+    return applyReportStatus(data);
   } catch {
     // เช็คไม่สำเร็จ ไม่โชว์ banner ผิดๆ — แต่ถ้ายังไม่มี URL ต้องเปิดทาง export ฝั่ง client ไว้ไม่ให้ปุ่มค้าง
     if (!reportUrl.value) reportState.value = 'unavailable';
+    clearPrintInsteadTimer();
     canPrintInstead.value = false;
     return true;
   }
@@ -1178,25 +1254,34 @@ function stopFreshnessPolling() {
   freshnessTimer = null;
 }
 
+function runFreshnessPoll(generation: number) {
+  void checkReportFreshness().then((keepPolling) => {
+    if (generation !== pollGeneration) return;
+    if (!keepPolling) {
+      freshnessTimer = null;
+      return;
+    }
+    scheduleFreshnessCheck(nextPollDelayMs());
+  });
+}
+
 // ใช้ setTimeout ต่อกันแทน setInterval เพื่อปรับจังหวะตามสถานะ และไม่ให้ request ซ้อนกันถ้าเครือข่ายช้า
 // หยุดเมื่อ backend ตอบว่าไฟล์ล่าสุดแล้ว (ไม่ stale)
 function scheduleFreshnessCheck(delayMs: number) {
   const generation = pollGeneration;
+  if (delayMs <= 0) {
+    runFreshnessPoll(generation);
+    return;
+  }
   freshnessTimer = setTimeout(() => {
-    void checkReportFreshness().then((keepPolling) => {
-      if (generation !== pollGeneration) return;
-      if (!keepPolling) {
-        freshnessTimer = null;
-        return;
-      }
-      scheduleFreshnessCheck(reportState.value === 'generating' ? POLL_GENERATING_MS : POLL_IDLE_MS);
-    });
+    freshnessTimer = null;
+    runFreshnessPoll(generation);
   }, delayMs);
 }
 
-function startFreshnessPolling() {
+function startFreshnessPolling(initialDelayMs = 0) {
   stopFreshnessPolling();
-  scheduleFreshnessCheck(0);
+  scheduleFreshnessCheck(initialDelayMs);
 }
 
 // PDF แต่ละภาษามี cache และ hash แยกกัน — สลับภาษาแล้วต้องเช็คของภาษาใหม่ (และเริ่ม polling ใหม่
@@ -1207,9 +1292,9 @@ watch(locale, () => {
   // URL เป็นของภาษาเดิม — ล้างทิ้งจนกว่า poll ของภาษาใหม่จะตอบ ไม่งั้นปุ่มจะเปิดไฟล์ผิดภาษา
   reportUrl.value = null;
   reportState.value = 'checking';
-  generatingSince = null;
+  clearPrintInsteadTimer();
   canPrintInstead.value = false;
-  startFreshnessPolling();
+  startFreshnessPolling(0);
 });
 
 onMounted(() => {
@@ -1236,9 +1321,16 @@ onMounted(() => {
   }
 
   if (props.checkFreshness) {
-    startFreshnessPolling();
+    if (initialNeedsPolling === null) {
+      startFreshnessPolling(0);
+    } else if (initialNeedsPolling) {
+      startFreshnessPolling(nextPollDelayMs());
+    }
   }
-  void useBranchStore().fetchBranches();
+  // ข้ามการดึงรายชื่อสาขาทั้งหมดเมื่อ round มีข้อมูลสาขาติดมาอยู่แล้ว (ลด request ซ้ำทั้งพรีวิวและ Puppeteer)
+  if (props.checkFreshness && !props.round.job.branch?.branchName && branchStore.branches.length === 0) {
+    void useBranchStore().fetchBranches();
+  }
 });
 
 onUnmounted(() => {
@@ -1253,31 +1345,71 @@ onUnmounted(() => {
     window.removeEventListener('resize', onWindowResize);
   }
   stopFreshnessPolling();
+  clearPrintInsteadTimer();
 });
 
+function defectStatusLabel(status: string): string {
+  switch (status) {
+    case 'pending_repair':
+      return t('reports.defect.statusPendingRepair');
+    case 'repaired':
+      return t('reports.defect.statusRepaired');
+    case 'rejected':
+      return t('reports.defect.statusRejected');
+    case 'verified':
+      return t('reports.defect.statusVerified');
+    default:
+      return status;
+  }
+}
+
+function defectCategoriesLabel(defect: Defect): string {
+  const byId = new Map<number, string>();
+  for (const sub of defect.subCategories ?? []) {
+    const cat = sub.category;
+    if (!cat) continue;
+    if (!byId.has(cat.categoryId)) {
+      const label = localizedName(cat);
+      if (label) byId.set(cat.categoryId, label);
+    }
+  }
+  return [...byId.values()].join(', ');
+}
+
 const summaryStats = computed(() => [
-  { label: t('reports.defect.totalDefects'), value: props.defects.length, color: '#1976d2' },
+  { key: 'total', label: t('reports.defect.totalDefects'), value: props.defects.length, color: '#1976d2' },
   {
+    key: 'major',
     label: 'Major',
     value: props.defects.filter((d) => d.severity === 'Major').length,
     color: '#ef4444',
   },
   {
+    key: 'minor',
     label: 'Minor',
     value: props.defects.filter((d) => d.severity === 'Minor').length,
     color: '#fb8c00',
   },
   {
+    key: 'pending_repair',
     label: t('reports.defect.statusPendingRepair'),
     value: props.defects.filter((d) => d.status === 'pending_repair').length,
     color: '#fb8c00',
   },
   {
+    key: 'repaired',
+    label: t('reports.defect.statusRepaired'),
+    value: props.defects.filter((d) => d.status === 'repaired').length,
+    color: '#1976d2',
+  },
+  {
+    key: 'rejected',
     label: t('reports.defect.statusRejected'),
     value: props.defects.filter((d) => d.status === 'rejected').length,
     color: '#ef4444',
   },
   {
+    key: 'verified',
     label: t('reports.defect.statusVerified'),
     value: props.defects.filter((d) => d.status === 'verified').length,
     color: '#4CAF50',
@@ -1285,33 +1417,58 @@ const summaryStats = computed(() => [
 ]);
 
 const categoryCounts = computed(() => {
-  const counts = new Map<string, { major: number; minor: number }>();
+  const counts = new Map<
+    number,
+    { categoryId: number; name: string; major: number; minor: number; total: number }
+  >();
   props.defects.forEach((d) => {
-    const name = localizedName(d.subCategories?.[0]?.category) || t('reports.defect.unnamedCategory');
-    const entry = counts.get(name) ?? { major: 0, minor: 0 };
-    if (d.severity === 'Major') entry.major += 1;
-    else entry.minor += 1;
-    counts.set(name, entry);
+    const seenCategoryIds = new Set<number>();
+    const categoriesOnDefect: { categoryId: number; name: string }[] = [];
+
+    for (const sub of d.subCategories ?? []) {
+      const cat = sub.category;
+      const catId = cat?.categoryId ?? 0;
+      if (seenCategoryIds.has(catId)) continue;
+      seenCategoryIds.add(catId);
+      categoriesOnDefect.push({
+        categoryId: catId,
+        name: localizedName(cat) || t('reports.defect.unnamedCategory'),
+      });
+    }
+
+    if (categoriesOnDefect.length === 0) {
+      categoriesOnDefect.push({
+        categoryId: 0,
+        name: t('reports.defect.unnamedCategory'),
+      });
+    }
+
+    for (const { categoryId, name } of categoriesOnDefect) {
+      const entry = counts.get(categoryId) ?? { categoryId, name, major: 0, minor: 0, total: 0 };
+      entry.total += 1;
+      if (d.severity === 'Major') entry.major += 1;
+      else if (d.severity === 'Minor') entry.minor += 1;
+      counts.set(categoryId, entry);
+    }
   });
-  return [...counts.entries()]
-    .map(([name, { major, minor }]) => {
-      const count = major + minor;
-      return {
-        name,
-        count,
-        major,
-        minor,
-        majorPct: count > 0 ? (major / count) * 100 : 0,
-        minorPct: count > 0 ? (minor / count) * 100 : 0,
-      };
-    })
-    .sort((a, b) => b.count - a.count);
+  return [...counts.values()]
+    .map(({ categoryId, name, major, minor, total }) => ({
+      categoryId,
+      name,
+      count: total,
+      major,
+      minor,
+      majorPct: total > 0 ? (major / total) * 100 : 0,
+      minorPct: total > 0 ? (minor / total) * 100 : 0,
+    }))
+    .sort((a, b) => b.count - a.count || a.categoryId - b.categoryId);
 });
 
 const CATEGORY_TABLE_LIMIT = 24;
 
 const categoryTableRows = computed(() => {
   const rows = categoryCounts.value.map((cat, index) => ({
+    key: `category-${cat.categoryId}`,
     rank: index + 1,
     name: cat.name,
     major: cat.major,
@@ -1326,13 +1483,15 @@ const categoryTableRows = computed(() => {
   const rest = categoryCounts.value.slice(CATEGORY_TABLE_LIMIT);
   const otherMajor = rest.reduce((sum, c) => sum + c.major, 0);
   const otherMinor = rest.reduce((sum, c) => sum + c.minor, 0);
+  const otherTotal = rest.reduce((sum, c) => sum + c.count, 0);
 
   shown.push({
+    key: 'category-other',
     rank: CATEGORY_TABLE_LIMIT + 1,
     name: t('reports.defect.otherCategoriesFallback', { n: rest.length }),
     major: otherMajor,
     minor: otherMinor,
-    count: otherMajor + otherMinor,
+    count: otherTotal,
     isOther: true,
   });
 
@@ -1355,16 +1514,24 @@ function barColor(count: number, max: number) {
 }
 
 const floorCounts = computed(() => {
-  const byFloor = new Map<string, { count: number; order: number }>();
+  const byFloor = new Map<number, { floorId: number; name: string; count: number; order: number }>();
   props.defects.forEach((d) => {
+    const floorId = d.floor?.floorId ?? 0;
     const name = pickLocalized(d.floor?.label, d.floor?.labelEn) || t('reports.defect.unnamedFloor');
     const order = d.floor?.floorOrder ?? Number.MAX_SAFE_INTEGER;
-    const existing = byFloor.get(name);
-    byFloor.set(name, { count: (existing?.count ?? 0) + 1, order });
+    const existing = byFloor.get(floorId);
+    if (existing) {
+      existing.count += 1;
+    } else {
+      byFloor.set(floorId, { floorId, name, count: 1, order });
+    }
   });
-  return [...byFloor.entries()]
-    .map(([name, { count, order }]) => ({ name, count, order }))
-    .sort((a, b) => a.order - b.order);
+  return [...byFloor.values()].sort((a, b) => {
+    if (a.order !== b.order) return a.order - b.order;
+    const labelCmp = a.name.localeCompare(b.name, locale.value);
+    if (labelCmp !== 0) return labelCmp;
+    return a.floorId - b.floorId;
+  });
 });
 
 const maxFloorCount = computed(() => Math.max(1, ...floorCounts.value.map((f) => f.count)));
@@ -1399,31 +1566,68 @@ const majorChunks = computed(() => {
   return chunks;
 });
 
-const allDefectGroups = computed(() => {
-  const groups: Record<string, Defect[]> = {};
+interface DefectSpaceGroup {
+  groupKey: string;
+  roomName: string;
+  floorId: number;
+  floorOrder: number;
+  floorLabel: string;
+  defects: Defect[];
+}
+
+const allDefectGroups = computed<DefectSpaceGroup[]>(() => {
+  const groups = new Map<string, DefectSpaceGroup>();
   props.defects.forEach((defect) => {
-    const key = getRoomShortName(defect);
-    if (!groups[key]) groups[key] = [];
-    groups[key].push(defect);
+    const groupKey = getSpaceKey(defect);
+    let entry = groups.get(groupKey);
+    if (!entry) {
+      entry = {
+        groupKey,
+        roomName: getRoomShortName(defect),
+        floorId: defect.floor?.floorId ?? 0,
+        floorOrder: defect.floor?.floorOrder ?? Number.MAX_SAFE_INTEGER,
+        floorLabel:
+          pickLocalized(defect.floor?.label, defect.floor?.labelEn) ||
+          t('reports.defect.unnamedFloor'),
+        defects: [],
+      };
+      groups.set(groupKey, entry);
+    }
+    entry.defects.push(defect);
   });
-  return groups;
+  return [...groups.values()];
 });
 
 const orderedDefectGroups = computed(() => {
-  return Object.entries(allDefectGroups.value).sort(([, defectsA], [, defectsB]) => {
-    const orderA = defectsA[0]?.floor?.floorOrder ?? Number.MAX_SAFE_INTEGER;
-    const orderB = defectsB[0]?.floor?.floorOrder ?? Number.MAX_SAFE_INTEGER;
-    return orderA - orderB;
+  return [...allDefectGroups.value].sort((a, b) => {
+    if (a.floorOrder !== b.floorOrder) return a.floorOrder - b.floorOrder;
+    const labelCmp = a.floorLabel.localeCompare(b.floorLabel, locale.value);
+    if (labelCmp !== 0) return labelCmp;
+    return a.floorId - b.floorId;
   });
 });
 
 const allDefectChunks = computed(() => {
-  const pages: { roomName: string; defects: Defect[] }[][] = [];
+  const pages: {
+    groupKey: string;
+    roomName: string;
+    floorId: number;
+    floorLabel: string;
+    defects: Defect[];
+  }[][] = [];
 
-  orderedDefectGroups.value.forEach(([roomName, defects]) => {
-    for (let i = 0; i < defects.length; i += 6) {
-      const chunk = defects.slice(i, i + 6);
-      pages.push([{ roomName, defects: chunk }]);
+  orderedDefectGroups.value.forEach((group) => {
+    for (let i = 0; i < group.defects.length; i += 6) {
+      const chunk = group.defects.slice(i, i + 6);
+      pages.push([
+        {
+          groupKey: group.groupKey,
+          roomName: group.roomName,
+          floorId: group.floorId,
+          floorLabel: group.floorLabel,
+          defects: chunk,
+        },
+      ]);
     }
   });
 
@@ -1610,10 +1814,17 @@ const tocEntries = computed<TocEntry[]>(() => {
 
   if (allDefectChunks.value.length) {
     const floors: TocItem[] = [];
+    const seenFloorIds = new Set<number>();
     allDefectChunks.value.forEach((groups, index) => {
-      const label = pickLocalized(groups[0]?.defects[0]?.floor?.label, groups[0]?.defects[0]?.floor?.labelEn) || t('reports.defect.unnamedFloor');
-      if (!floors.some((floor) => floor.label === label)) {
-        floors.push({ key: `floor-${label}`, label, page: starts.defectList + index });
+      const firstGroup = groups[0];
+      if (!firstGroup) return;
+      if (!seenFloorIds.has(firstGroup.floorId)) {
+        seenFloorIds.add(firstGroup.floorId);
+        floors.push({
+          key: `floor-${firstGroup.floorId}`,
+          label: firstGroup.floorLabel,
+          page: starts.defectList + index,
+        });
       }
     });
     entries.push({
@@ -1689,7 +1900,9 @@ const completionGap = computed(() => {
 });
 
 function getRoomShortName(defect: Defect) {
-  return formatLocation([pickLocalized(defect.room?.roomName, defect.room?.roomNameEn), pickLocalized(defect.subRoom?.roomName, defect.subRoom?.roomNameEn), pickLocalized(defect.floor?.label, defect.floor?.labelEn)]);
+  const spaceTitle = formatSpaceTitle(defect, locale.value, '');
+  const floorLabel = pickLocalized(defect.floor?.label, defect.floor?.labelEn);
+  return formatLocation([spaceTitle, floorLabel]);
 }
 
 function formatDate(dateStr: string) {
@@ -1748,6 +1961,13 @@ function exportPdfClientSide() {
     })
     .join('');
 
+  // หน้าพรีวิวใช้ loading="lazy" — แปลงรูปทั้งหมดในชุดที่โคลนไปพิมพ์เป็น eager เพื่อไม่ให้รูปหน้าท้ายๆ พิมพ์ออกขาว
+  const clone = reportRef.value.cloneNode(true) as HTMLElement;
+  clone.querySelectorAll('img').forEach((img) => {
+    img.setAttribute('loading', 'eager');
+    img.loading = 'eager';
+  });
+
   const html = `<!DOCTYPE html>
     <html>
       <head>
@@ -1760,12 +1980,37 @@ function exportPdfClientSide() {
         </style>
       </head>
       <body>
-        ${reportRef.value.innerHTML}
+        ${clone.innerHTML}
       </body>
     </html>`;
 
   const script =
-    '<script>window.onload = () => { setTimeout(() => window.print(), 1000); }</s' + 'cript>';
+    `<script>
+      (function () {
+        var imgs = Array.from(document.querySelectorAll('img'));
+        var imageWaits = imgs.map(function (img) {
+          img.loading = 'eager';
+          if (img.complete) return Promise.resolve();
+          return new Promise(function (resolve) {
+            var done = function () { resolve(); };
+            img.addEventListener('load', done, { once: true });
+            img.addEventListener('error', done, { once: true });
+          });
+        });
+        var fontsWait =
+          document.fonts && document.fonts.ready
+            ? document.fonts.ready.catch(function () {})
+            : Promise.resolve();
+        var safetyTimeout = new Promise(function (resolve) {
+          setTimeout(resolve, 12000);
+        });
+        Promise.race([Promise.all([Promise.all(imageWaits), fontsWait]), safetyTimeout]).then(
+          function () {
+            setTimeout(function () { window.print(); }, 150);
+          },
+        );
+      })();
+    </s` + `cript>`;
   const finalHtml = html.replace('</body>', script + '</body>');
 
   printWindow.document.open();

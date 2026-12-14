@@ -4,13 +4,15 @@ import { useRouter } from 'vue-router';
 import { api } from 'src/boot/axios';
 import { t } from 'src/boot/i18n';
 import { formatFloorLabel } from 'src/utils/floorLabel';
-import { localizedName, currentLocale } from 'src/composables/useLocalizedField';
+import { localizedName, localizedText, currentLocale } from 'src/composables/useLocalizedField';
 import { formatLocation } from 'src/utils/location';
+import { countUniqueSpaces, formatSpaceTitle, getSpaceKey } from 'src/utils/defectGrouping';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL as string;
 
 export interface RepairRoom {
   id: number;
+  spaceKey: string;
   name: string;
   tags: string[];
   floor: string;
@@ -22,6 +24,11 @@ export interface RepairRoom {
 export interface DefectItem {
   id: number;
   roomId: number;
+  spaceKey: string;
+  masterRoomId: number | null;
+  subRoomId: number | null;
+  floorId: number | null;
+  displayRoomName: string;
   image: string;
   location: string;
   jobType: string;
@@ -67,8 +74,8 @@ interface DefectResponse {
   createdAt: string;
   description?: string;
   severity?: string;
-  room?: { roomId: number; roomName: string };
-  subRoom?: { subRoomId: number; roomName: string } | null;
+  room?: { roomId: number; roomName: string; roomNameEn?: string | null };
+  subRoom?: { subRoomId: number; roomName: string; roomNameEn?: string | null } | null;
   floor?: { floorId: number; label: string; labelEn?: string | null };
   subCategories?: DefectSubCategoryResponse[];
   plan?: { planId: number; name: string; imageUrl: string } | null;
@@ -114,10 +121,20 @@ export const useContractorRepair = defineStore('contractorRepair', () => {
 
   const stats = computed<RepairStats>(() => {
     const passed = allDefectItems.value.filter(d => d.status === 'verified' || d.status === 'repaired').length;
-    const roomTypeNames = new Set(baseRooms.value.flatMap(r => r.tags));
-    const jobTypeNames = new Set(allDefectItems.value.map(d => d.jobType));
+    const totalRoomTypes = countUniqueSpaces(
+      allDefectItems.value.map((d) => ({
+        floor: d.floorId != null ? { floorId: d.floorId } : null,
+        room: d.masterRoomId != null ? { roomId: d.masterRoomId } : null,
+        subRoom: d.subRoomId != null ? { subRoomId: d.subRoomId } : null,
+      })),
+    );
+    const jobTypeNames = new Set(
+      allDefectItems.value
+        .flatMap((d) => d.categoryNames)
+        .filter((name) => Boolean(name) && name !== '-'),
+    );
     return {
-      totalRoomTypes: roomTypeNames.size,
+      totalRoomTypes,
       totalJobTypes: jobTypeNames.size,
       totalItems: allDefectItems.value.length,
       passed,
@@ -157,33 +174,33 @@ export const useContractorRepair = defineStore('contractorRepair', () => {
 
       const roomMap = new Map<string, RepairRoom>();
       const items: DefectItem[] = [];
-      const roomTypeNames = new Set<string>();
-      const jobTypeNames = new Set<string>();
+      const locale = currentLocale();
       let nextRoomId = 1;
 
       for (const defect of defects) {
-        const roomName = defect.room?.roomName || '-';
-        const subRoomName = defect.subRoom?.roomName || '';
-        const floorLabel = formatFloorLabel(defect.floor?.label, defect.floor?.labelEn, currentLocale());
-        const key = `${defect.room?.roomId ?? 0}-${defect.subRoom?.subRoomId ?? 0}-${defect.floor?.floorId ?? 0}`;
+        const roomName = defect.room
+          ? localizedText(defect.room.roomName, defect.room.roomNameEn) || '-'
+          : '-';
+        const displayRoomName = formatSpaceTitle(defect, locale, '-');
+        const floorLabel = formatFloorLabel(defect.floor?.label, defect.floor?.labelEn, locale);
+        const spaceKey = getSpaceKey(defect);
 
-        let room = roomMap.get(key);
+        let room = roomMap.get(spaceKey);
         if (!room) {
           room = {
             id: nextRoomId++,
-            name: formatLocation([roomName, subRoomName, floorLabel]),
+            spaceKey,
+            name: displayRoomName,
             tags: [roomName],
             floor: floorLabel,
             count: 0,
             passed: 0,
             failed: 0,
           };
-          roomMap.set(key, room);
+          roomMap.set(spaceKey, room);
         }
 
         room.count++;
-
-        roomTypeNames.add(roomName);
 
         const categoryNames = Array.from(
           new Set(
@@ -192,17 +209,21 @@ export const useContractorRepair = defineStore('contractorRepair', () => {
               .filter((name): name is string => !!name),
           ),
         );
-        categoryNames.forEach((name) => jobTypeNames.add(name));
 
         items.push({
           id: defect.defectId,
           roomId: room.id,
+          spaceKey,
+          masterRoomId: defect.room?.roomId ?? null,
+          subRoomId: defect.subRoom?.subRoomId ?? null,
+          floorId: defect.floor?.floorId ?? null,
+          displayRoomName,
           image: defect.imageUrl
             ? defect.imageUrl.startsWith('http')
               ? defect.imageUrl
               : `${API_BASE_URL}${defect.imageUrl}`
             : '',
-          location: room.name,
+          location: formatLocation([displayRoomName, floorLabel]),
           jobType: categoryNames.join(', ') || '-',
           categoryNames,
           status: defect.status,
@@ -241,9 +262,16 @@ export const useContractorRepair = defineStore('contractorRepair', () => {
   const getDefectsByRoom = (roomId: number) =>
     allDefectItems.value.filter((d) => d.roomId === roomId);
 
-  const filteredRooms = computed(() =>
-    rooms.value.filter((r) => r.name.toLowerCase().includes(search.value.toLowerCase())),
-  );
+  const filteredRooms = computed(() => {
+    const q = search.value.trim().toLowerCase();
+    if (!q) return rooms.value;
+    return rooms.value.filter(
+      (r) =>
+        r.name.toLowerCase().includes(q) ||
+        r.floor.toLowerCase().includes(q) ||
+        r.tags.some((tag) => tag.toLowerCase().includes(q)),
+    );
+  });
 
   const tagColor = (tag: string): string => {
     const map: Record<string, string> = {

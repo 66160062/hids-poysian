@@ -38,6 +38,9 @@ export default {
     customFloor: 'Floor name',
     customFloorPlaceholder: 'Rooftop',
     customFloorRequired: 'Enter the floor name',
+    inspectionResult: 'Inspection Result',
+    resultPass: 'Pass',
+    resultFail: 'Fail',
   },
   inspect: {
     groupByRoomType: 'Room Type',
@@ -119,6 +122,11 @@ export default {
     pass: 'Pass',
     defectNotFound: 'Defect not found',
     verifySuccess: 'Repair verified successfully',
+    failSuccess: 'Marked as failed',
     saveError: 'An error occurred while saving',
+    noBeforeImage: 'No before-repair photo',
+    noAfterImage: 'No after-repair photo uploaded by contractor',
+    noContractorNote: 'No additional notes from contractor',
+    editDefect: 'Edit details',
   },
 };

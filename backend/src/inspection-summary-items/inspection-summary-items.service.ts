@@ -9,7 +9,10 @@ import { CreateInspectionSummaryItemDto } from './dto/create-inspection-summary-
 import { UpdateInspectionSummaryItemDto } from './dto/update-inspection-summary-item.dto';
 import { CreateInspectionSummaryItemPhotoDto } from './dto/create-inspection-summary-item-photo.dto';
 import { RoundSummaryItemDto } from './dto/replace-round-summary-items.dto';
-import { StorageService } from 'src/storage/storage.service';
+import {
+  REPORT_ITEM_THUMB_WIDTH,
+  StorageService,
+} from 'src/storage/storage.service';
 
 export const MAX_PHOTOS_PER_TEMPLATE = 3;
 
@@ -131,6 +134,11 @@ export class InspectionSummaryItemsService {
     const photoUrl = await this.storageService.uploadImage(
       file.buffer,
       `inspection-photos/round-${dto.roundId}/template-${dto.templateId}`,
+    );
+    this.storageService.pregenerateThumbnail?.(
+      photoUrl,
+      REPORT_ITEM_THUMB_WIDTH,
+      file.buffer,
     );
 
     let refItem: InspectionSummaryItem | undefined;

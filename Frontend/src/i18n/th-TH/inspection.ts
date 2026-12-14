@@ -38,6 +38,9 @@ export default {
     customFloor: 'ชื่อชั้น',
     customFloorPlaceholder: 'ชั้นดาดฟ้า',
     customFloorRequired: 'กรุณาระบุชื่อชั้น',
+    inspectionResult: 'ผลการตรวจ',
+    resultPass: 'ผ่าน',
+    resultFail: 'ไม่ผ่าน',
   },
   inspect: {
     groupByRoomType: 'ประเภทห้อง',
@@ -119,6 +122,11 @@ export default {
     pass: 'ผ่าน',
     defectNotFound: 'ไม่พบข้อมูล Defect',
     verifySuccess: 'ยืนยันงานซ่อมเรียบร้อย',
+    failSuccess: 'บันทึกผลไม่ผ่านเรียบร้อย',
     saveError: 'เกิดข้อผิดพลาดในการบันทึก',
+    noBeforeImage: 'ไม่มีรูปก่อนซ่อม',
+    noAfterImage: 'ผู้รับเหมายังไม่ได้อัปโหลดรูปหลังแก้ไข',
+    noContractorNote: 'ไม่มีบันทึกเพิ่มเติมจากผู้รับเหมา',
+    editDefect: 'แก้ไขรายละเอียด',
   },
 };

@@ -94,8 +94,8 @@
       <div class="section-title q-mb-sm">{{ t('customer.defectList.inspectionList') }}</div>
 
       <q-card
-        v-for="(item, i) in defectItems"
-        :key="i"
+        v-for="item in defectItems"
+        :key="item.defectId"
         flat
         bordered
         tabindex="0"
@@ -215,7 +215,32 @@
           <FilterChipGroup :options="filterPlanPosition" v-model="selectedPlanPosition" class="q-mb-xl" />
 
           <div class="text-weight-medium text-grey-8 q-mb-sm" style="font-size: 14px">{{ t('customer.defectList.roomType') }}</div>
-          <FilterChipGroup :options="filterRooms" v-model="selectedRooms" class="q-mb-lg" />
+          <div class="row q-gutter-sm q-mb-lg">
+            <q-btn
+              unelevated
+              rounded
+              no-caps
+              :color="selectedRooms.length === 0 ? 'primary' : 'grey-2'"
+              :text-color="selectedRooms.length === 0 ? 'white' : 'grey-8'"
+              class="filter-chip-btn"
+              @click="selectedRooms = []"
+            >
+              <span class="text-weight-medium q-px-sm">{{ t('stores.defectList.all') }}</span>
+            </q-btn>
+            <q-btn
+              v-for="opt in filterRoomOptions"
+              :key="opt.value"
+              unelevated
+              rounded
+              no-caps
+              :color="selectedRooms.includes(opt.value) ? 'primary' : 'grey-2'"
+              :text-color="selectedRooms.includes(opt.value) ? 'white' : 'grey-8'"
+              class="filter-chip-btn"
+              @click="toggleRoomFilter(opt.value)"
+            >
+              <span class="text-weight-medium q-px-sm">{{ opt.label }}</span>
+            </q-btn>
+          </div>
 
           <div class="text-weight-medium text-grey-8 q-mb-sm" style="font-size: 14px">{{ t('customer.defectList.jobType') }}</div>
           <FilterChipGroup :options="filterJobTypes" v-model="selectedJobTypes" class="q-mb-lg" />
@@ -291,7 +316,7 @@ const { hasLinkAccess, projectId, linkToken } = useLinkAccess()
 const {
   summary,
   defectItems,
-  filterRooms,
+  filterRoomOptions,
   filterFloors,
   filterPlanPosition,
   filterJobTypes,
@@ -321,6 +346,15 @@ const activeFilterCount = computed(() => {
   if (sortOrder.value) count++
   return count
 })
+
+function toggleRoomFilter(spaceKey: string) {
+  const idx = selectedRooms.value.indexOf(spaceKey)
+  if (idx >= 0) {
+    selectedRooms.value = selectedRooms.value.filter((k) => k !== spaceKey)
+  } else {
+    selectedRooms.value = [...selectedRooms.value, spaceKey]
+  }
+}
 
 function getJobId(): number | null {
   if (hasLinkAccess.value) return projectId.value
@@ -433,6 +467,10 @@ onMounted(async () => {
   overflow-y: auto;
 }
 .sort-toggle-btn {
+  min-width: fit-content;
+  border: 1px solid #e0e0e0;
+}
+.filter-chip-btn {
   min-width: fit-content;
   border: 1px solid #e0e0e0;
 }

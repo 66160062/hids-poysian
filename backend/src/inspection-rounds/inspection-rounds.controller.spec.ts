@@ -21,11 +21,15 @@ describe('InspectionRoundsController', () => {
       | 'submit'
       | 'approveReport'
       | 'confirmInspection'
+      | 'confirmSummary'
       | 'updateJobInfo'
     >
   >;
   let reports: jest.Mocked<
-    Pick<ReportsService, 'getCachedReportUrl' | 'scheduleRegeneration'>
+    Pick<
+      ReportsService,
+      'getCachedReportUrl' | 'scheduleRegeneration' | 'triggerRegenerationNow'
+    >
   >;
 
   beforeEach(async () => {
@@ -35,11 +39,13 @@ describe('InspectionRoundsController', () => {
       submit: jest.fn(),
       approveReport: jest.fn(),
       confirmInspection: jest.fn(),
+      confirmSummary: jest.fn(),
       updateJobInfo: jest.fn(),
     };
     const reportsMock = {
       getCachedReportUrl: jest.fn(),
       scheduleRegeneration: jest.fn(),
+      triggerRegenerationNow: jest.fn(),
     };
     const aiSummaryMock = { generateWithProvider: jest.fn() };
 
@@ -133,7 +139,7 @@ describe('InspectionRoundsController', () => {
     expect(service.submit).toHaveBeenCalledWith(4);
   });
 
-  it('confirms the inspection and schedules PDF/AI summary regeneration for that round', async () => {
+  it('confirms the inspection and triggers immediate PDF/AI summary regeneration for that round', async () => {
     const confirmedRound = { roundId: 4, inspectedAt: new Date() };
     service.confirmInspection.mockResolvedValue(confirmedRound as never);
 
@@ -142,6 +148,18 @@ describe('InspectionRoundsController', () => {
     );
 
     expect(service.confirmInspection).toHaveBeenCalledWith(4);
-    expect(reports.scheduleRegeneration).toHaveBeenCalledWith(4);
+    expect(reports.triggerRegenerationNow).toHaveBeenCalledWith(4);
+  });
+
+  it('confirms the summary and triggers immediate PDF/AI summary regeneration for that round', async () => {
+    const confirmedRound = { roundId: 4, summaryCompletedAt: new Date() };
+    service.confirmSummary.mockResolvedValue(confirmedRound as never);
+
+    await expect(controller.confirmSummary('4')).resolves.toEqual(
+      confirmedRound,
+    );
+
+    expect(service.confirmSummary).toHaveBeenCalledWith(4);
+    expect(reports.triggerRegenerationNow).toHaveBeenCalledWith(4);
   });
 });

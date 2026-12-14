@@ -129,7 +129,7 @@ import InspectionItemCard from '../components/InspectionItemCard.vue';
 import ActionFab from '../components/ActionFab.vue';
 import FilterBottomSheet from '../components/FilterBottomSheet.vue';
 import ConfirmActionDialog from '../components/ConfirmActionDialog.vue';
-import { useInspectionStore } from 'src/stores/useInspection';
+import { useInspectionStore, type GroupedDefectItem } from 'src/stores/useInspection';
 import { useRoundLock } from 'src/composables/useRoundLock';
 import { useInspectionRoutes } from 'src/composables/useInspectionRoutes';
 import { api } from 'src/boot/axios'; // ปลดคอมเมนต์
@@ -189,7 +189,7 @@ onMounted(async () => {
 
 // ── Navigation ────────────────────────────────────────────────
 
-const goToRoomDetail = async (roomData: { roomId: number; roomName: string; groupKey: number }) => {
+const goToRoomDetail = async (roomData: Pick<GroupedDefectItem, 'roomName' | 'groupKey'>) => {
   await router.push({
     name: roomDefectRoute,
     params: { roundId },

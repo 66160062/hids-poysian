@@ -9,6 +9,7 @@ import { useLinkAccess } from 'src/stores/useLinkAccess';
 import { api } from 'src/boot/axios';
 import { localizedName } from 'src/composables/useLocalizedField';
 import { formatLocation } from 'src/utils/location';
+import { formatSpaceTitle } from 'src/utils/defectGrouping';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL as string;
 
@@ -45,8 +46,8 @@ interface DefectDetailResponse {
   status: string;
   description?: string;
   severity?: string;
-  room?: { roomId: number; roomName: string };
-  subRoom?: { subRoomId: number; roomName: string } | null;
+  room?: { roomId: number; roomName: string; roomNameEn?: string | null };
+  subRoom?: { subRoomId: number; roomName: string; roomNameEn?: string | null } | null;
   floor?: { floorId: number; label: string; labelEn?: string | null };
   subCategories?: DefectSubCategoryResponse[];
   plan?: { planId: number; name: string; imageUrl: string } | null;
@@ -133,8 +134,7 @@ export function useRepairDetail(defectId: number) {
           params: linkStore.linkToken.value ? { token: linkStore.linkToken.value } : {},
         });
 
-        const roomName = data.room?.roomName || '-';
-        const subRoomName = data.subRoom?.roomName || '';
+        const displayRoomName = formatSpaceTitle(data, locale.value, '-');
         const floorLabel = formatFloorLabel(data.floor?.label, data.floor?.labelEn, locale.value);
         const categoryNames = Array.from(
           new Set(
@@ -152,7 +152,7 @@ export function useRepairDetail(defectId: number) {
           }),
           beforeImage: resolveUrl(data.imageUrl) || 'https://placehold.co/600x400/e0e0e0/999?text=Before',
           jobType: categoryNames.join(', ') || '-',
-          location: formatLocation([roomName, subRoomName, floorLabel]),
+          location: formatLocation([displayRoomName, floorLabel]),
           tags: (data.subCategories ?? []).map((sub) => localizedName(sub)),
           status: data.status,
           description: data.description ?? '',

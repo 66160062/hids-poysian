@@ -26,7 +26,11 @@ describe('InspectionSummaryItemsService', () => {
     remove: jest.Mock;
     delete: jest.Mock;
   };
-  let storageService: { uploadImage: jest.Mock; deleteFile: jest.Mock };
+  let storageService: {
+    uploadImage: jest.Mock;
+    deleteFile: jest.Mock;
+    pregenerateThumbnail: jest.Mock;
+  };
   let roundsRepo: { findOneByOrFail: jest.Mock };
   let templatesRepo: { findOneByOrFail: jest.Mock; findBy: jest.Mock };
   let optionsRepo: { findOneByOrFail: jest.Mock; findBy: jest.Mock };
@@ -54,7 +58,11 @@ describe('InspectionSummaryItemsService', () => {
       remove: jest.fn(),
       delete: jest.fn(),
     };
-    storageService = { uploadImage: jest.fn(), deleteFile: jest.fn() };
+    storageService = {
+      uploadImage: jest.fn(),
+      deleteFile: jest.fn(),
+      pregenerateThumbnail: jest.fn(),
+    };
     roundsRepo = { findOneByOrFail: jest.fn() };
     templatesRepo = { findOneByOrFail: jest.fn(), findBy: jest.fn() };
     optionsRepo = { findOneByOrFail: jest.fn(), findBy: jest.fn() };
@@ -192,6 +200,11 @@ describe('InspectionSummaryItemsService', () => {
       const result = await service.createPhotoItem(file, dto);
 
       expect(result).toMatchObject({ photoUrl: 'https://cdn/photo.webp' });
+      expect(storageService.pregenerateThumbnail).toHaveBeenCalledWith(
+        'https://cdn/photo.webp',
+        720,
+        file.buffer,
+      );
       expect(result).not.toHaveProperty('detailValue');
       expect(result).not.toHaveProperty('option');
       expect(optionsRepo.findOneByOrFail).not.toHaveBeenCalled();

@@ -18,8 +18,9 @@ export function useRoundLock(roundId: string | number) {
   async function fetchLockState({ fresh = false } = {}) {
     try {
       const round = await inspectionStore.getRound(roundId, { fresh })
-      const lockedStatuses =
-        auth.currentUser?.role === UserRole.ADMIN ? ADMIN_LOCKED_STATUSES : LOCKED_STATUSES
+      const role = auth.currentUser?.role
+      const isAdminRole = role === UserRole.ADMIN || role === UserRole.SUPER_ADMIN
+      const lockedStatuses = isAdminRole ? ADMIN_LOCKED_STATUSES : LOCKED_STATUSES
       isLocked.value = lockedStatuses.includes(round.status ?? '')
     } catch {
       isLocked.value = false

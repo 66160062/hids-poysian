@@ -1,8 +1,21 @@
 <template>
   <q-page class="bg-white q-pa-md" style="max-width: 480px; margin: 0 auto; padding-bottom: 80px;">
-    <div class="row items-center q-mb-md">
-      <q-btn flat round dense icon="arrow_back_ios" color="primary" @click="handleBack" />
-      <div class="text-h6 text-weight-bold text-primary q-ml-sm">{{ t('inspection.verify.title') }}</div>
+    <div class="row items-center justify-between q-mb-md">
+      <div class="row items-center">
+        <q-btn flat round dense icon="arrow_back_ios" color="primary" @click="handleBack" />
+        <div class="text-h6 text-weight-bold text-primary q-ml-sm">{{ t('inspection.verify.title') }}</div>
+      </div>
+      <q-btn
+        v-if="defect && !isLocked"
+        flat
+        dense
+        no-caps
+        color="primary"
+        icon="edit"
+        :label="t('inspection.verify.editDefect')"
+        size="sm"
+        @click="handleEditDefect"
+      />
     </div>
 
     <!-- Loading State: แสดงผ่าน $q.loading แบบเต็มจอ (ดู onMounted) เว้นพื้นที่ไว้กันเลย์เอาต์กระโดด -->
@@ -15,7 +28,7 @@
       <q-card flat bordered class="q-mb-md">
         <q-card-section class="q-pa-sm">
           <div class="text-caption text-grey-6">{{ t('inspection.verify.status') }}</div>
-          <div class="text-body2 text-weight-bold text-orange">{{ t('inspection.verify.statusRepairedPendingReview') }}</div>
+          <div class="text-body2 text-weight-bold" :class="statusDisplay.colorClass">{{ statusDisplay.label }}</div>
           <div class="text-caption text-grey-6 q-mt-xs">{{ t('inspection.verify.location') }}</div>
           <div class="text-body2">{{ locationLabel }}</div>
         </q-card-section>
@@ -26,12 +39,22 @@
         <div class="text-subtitle2 text-weight-bold text-primary">{{ t('inspection.verify.beforeImageLabel') }}</div>
       </div>
       <div class="q-mb-lg" style="position: relative;">
-        <img
-          :src="getImageUrl(defect.imageUrl)"
-          style="width:100%; border-radius:14px; border:2px solid #1976D2; display:block; aspect-ratio:16/9; object-fit:cover;"
-        />
-        <div style="position:absolute; top:8px; left:8px;">
-          <q-badge color="red" :label="t('common.photo.before')" style="font-size:11px; font-weight:700;" />
+        <template v-if="defect.imageUrl">
+          <img
+            :src="getImageUrl(defect.imageUrl)"
+            style="width:100%; border-radius:14px; border:2px solid #1976D2; display:block; aspect-ratio:16/9; object-fit:cover;"
+          />
+          <div style="position:absolute; top:8px; left:8px;">
+            <q-badge color="red" :label="t('common.photo.before')" style="font-size:11px; font-weight:700;" />
+          </div>
+        </template>
+        <div
+          v-else
+          class="column items-center justify-center bg-grey-2 text-grey-6"
+          style="width:100%; border-radius:14px; border:2px dashed #bdbdbd; aspect-ratio:16/9;"
+        >
+          <q-icon name="image_not_supported" size="40px" color="grey-5" />
+          <div class="text-caption q-mt-xs">{{ t('inspection.verify.noBeforeImage') }}</div>
         </div>
       </div>
 
@@ -40,19 +63,31 @@
         <div class="text-subtitle2 text-weight-bold text-primary">{{ t('inspection.verify.afterImageLabel') }}</div>
       </div>
       <div class="q-mb-lg" style="position: relative;">
-        <img
-          :src="getImageUrl(defect.contractorImageUrl) || getImageUrl(defect.imageUrl)"
-          style="width:100%; border-radius:14px; border:2px solid #4CAF50; display:block; aspect-ratio:16/9; object-fit:cover;"
-        />
-        <div style="position:absolute; top:8px; left:8px;">
-          <q-badge color="green" :label="t('common.photo.after')" style="font-size:11px; font-weight:700;" />
+        <template v-if="defect.contractorImageUrl">
+          <img
+            :src="getImageUrl(defect.contractorImageUrl)"
+            style="width:100%; border-radius:14px; border:2px solid #4CAF50; display:block; aspect-ratio:16/9; object-fit:cover;"
+          />
+          <div style="position:absolute; top:8px; left:8px;">
+            <q-badge color="green" :label="t('common.photo.after')" style="font-size:11px; font-weight:700;" />
+          </div>
+        </template>
+        <div
+          v-else
+          class="column items-center justify-center bg-grey-2 text-grey-6"
+          style="width:100%; border-radius:14px; border:2px dashed #bdbdbd; aspect-ratio:16/9;"
+        >
+          <q-icon name="image_not_supported" size="40px" color="grey-5" />
+          <div class="text-caption q-mt-xs">{{ t('inspection.verify.noAfterImage') }}</div>
         </div>
       </div>
 
       <div class="text-subtitle2 text-weight-bold q-mb-sm">{{ t('inspection.verify.contractorNoteLabel') }}</div>
       <q-card flat bordered class="q-mb-xl">
         <q-card-section>
-          <div class="text-body2 text-grey-8">{{ contractorNoteDisplay }}</div>
+          <div class="text-body2" :class="hasContractorNote ? 'text-grey-8' : 'text-grey-5'">
+            {{ contractorNoteDisplay }}
+          </div>
         </q-card-section>
       </q-card>
 
@@ -66,6 +101,8 @@
           :label="t('inspection.verify.fail')"
           class="col"
           size="md"
+          :loading="submittingAction === 'fail'"
+          :disable="Boolean(submittingAction)"
           @click="handleFail"
         />
         <q-btn
@@ -75,7 +112,8 @@
           :label="t('inspection.verify.pass')"
           class="col"
           size="md"
-          :loading="isSubmitting"
+          :loading="submittingAction === 'pass'"
+          :disable="Boolean(submittingAction)"
           @click="handlePass"
         />
       </div>
@@ -89,6 +127,8 @@ import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { useInspectionStore } from 'src/stores/useInspection';
 import { useRoundLock } from 'src/composables/useRoundLock';
+import { useInspectionRoutes } from 'src/composables/useInspectionRoutes';
+import { localizedText } from 'src/composables/useLocalizedField';
 import { api } from 'src/boot/axios';
 import { useQuasar } from 'quasar';
 import type { Defect } from 'src/models';
@@ -107,26 +147,44 @@ const $q = useQuasar();
 const roundId = route.params.roundId as string;
 const defectId = Number(route.query.defectId);
 const { isLocked, fetchLockState } = useRoundLock(roundId);
+const { addDefectRoute } = useInspectionRoutes();
 void fetchLockState();
 
 const defect = ref<Defect | null>(null);
-const isSubmitting = ref(false);
+const submittingAction = ref<'pass' | 'fail' | null>(null);
 
 // รูปก่อน/หลังซ่อมกว้างเท่าจอมือถือ รูปย่อ 600px พอสำหรับเทียบ ไม่ต้องโหลดต้นฉบับ 1920px
 const getImageUrl = (path: string | null | undefined): string => thumbUrl(path, 600) ?? '';
 
-const contractorNoteDisplay = computed(() => {
+const rawContractorNote = computed(() => {
   const d = defect.value;
   const note = locale.value === 'en-US' && d?.contractorNoteEn ? d.contractorNoteEn : d?.contractorNote;
-  return note || '-';
+  return note?.trim() || '';
+});
+
+const hasContractorNote = computed(() => Boolean(rawContractorNote.value));
+
+const contractorNoteDisplay = computed(() =>
+  rawContractorNote.value || t('inspection.verify.noContractorNote'),
+);
+
+const statusDisplay = computed(() => {
+  const status = defect.value?.status;
+  if (status === 'verified') {
+    return { label: t('inspection.verify.pass'), colorClass: 'text-positive' };
+  }
+  if (status === 'repaired') {
+    return { label: t('inspection.verify.statusRepairedPendingReview'), colorClass: 'text-orange' };
+  }
+  return { label: t('inspection.verify.fail'), colorClass: 'text-negative' };
 });
 
 const locationLabel = computed(() => {
   if (!defect.value) return '-';
   const d = defect.value;
-  const room = d.room?.roomName ?? '-';
-  const subRoom = d.subRoom?.roomName ?? '';
-  const floor = d.floor?.label ?? '-';
+  const room = d.room ? localizedText(d.room.roomName, d.room.roomNameEn) : '-';
+  const subRoom = d.subRoom ? localizedText(d.subRoom.roomName, d.subRoom.roomNameEn) : '';
+  const floor = d.floor ? localizedText(d.floor.label, d.floor.labelEn) : '-';
   return formatLocation([room, subRoom, floor]);
 });
 
@@ -150,28 +208,54 @@ const handleBack = () => {
   router.back();
 };
 
-const handleFail = () => {
-  void router.replace({
-    name: 'addDefect',
+const handleEditDefect = () => {
+  void router.push({
+    name: addDefectRoute,
     params: { roundId },
     query: {
       defectId,
-      action: 'fail',
     },
   });
 };
 
+const handleFail = async () => {
+  submittingAction.value = 'fail';
+  try {
+    const formData = new FormData();
+    formData.append('status', 'pending_repair');
+
+    await inspectionStore.updateDefect(defectId, formData);
+    const updated = inspectionStore.defects.find((d) => d.defectId === defectId);
+    if (updated) updated.status = 'pending_repair';
+
+    $q.notify({
+      message: t('inspection.verify.failSuccess'),
+      color: 'warning',
+      icon: 'cancel',
+    });
+    router.back();
+  } catch {
+    $q.notify({
+      message: t('inspection.verify.saveError'),
+      color: 'negative',
+      icon: 'error',
+    });
+  } finally {
+    submittingAction.value = null;
+  }
+};
+
 const handlePass = async () => {
-  isSubmitting.value = true;
+  submittingAction.value = 'pass';
   try {
     const formData = new FormData();
     formData.append('status', 'verified');
-    
+
     await inspectionStore.updateDefect(defectId, formData);
     // อัปเดตสถานะใน store ตรงๆ ไม่ต้องดึงทั้งรอบใหม่ก่อนย้อนกลับ
     const verified = inspectionStore.defects.find((d) => d.defectId === defectId);
     if (verified) verified.status = 'verified';
-    
+
     $q.notify({
       message: t('inspection.verify.verifySuccess'),
       color: 'positive',
@@ -185,7 +269,7 @@ const handlePass = async () => {
       icon: 'error',
     });
   } finally {
-    isSubmitting.value = false;
+    submittingAction.value = null;
   }
 };
 

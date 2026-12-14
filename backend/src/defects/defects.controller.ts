@@ -25,7 +25,10 @@ import { LinkTokenGuard } from 'src/auth/link-token.guard';
 import { RoundAccessGuard } from 'src/auth/round-access.guard';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { DefectAccessGuard } from './guards/defect-access.guard';
-import { StorageService } from 'src/storage/storage.service';
+import {
+  REPORT_ITEM_THUMB_WIDTH,
+  StorageService,
+} from 'src/storage/storage.service';
 import { ReportsService } from 'src/reports/reports.service';
 import { Defect } from './entities/defect.entity';
 
@@ -37,7 +40,7 @@ type LinkTokenPayload = {
 
 // guard ทุกตัวบน controller นี้ (AuthGuard/DefectAccessGuard) เซ็ต request.user เสมอ
 // role ที่ได้ใช้ตัดสินว่าแก้รอบที่ SUBMITTED ได้ไหม (แอดมินได้ คนอื่นไม่ได้ — ดู DefectsService)
-type RequestWithUser = Request & { user?: { role?: string } };
+type RequestWithUser = Request & { user?: { sub?: number; role?: string } };
 
 // รูปจากมือถือหลังบีบอัดฝั่ง client ไม่เกิน ~1MB เผื่อกรณีส่งต้นฉบับมาตรงๆ ไว้ที่ 15MB
 // (เดิมไม่มี limit ไฟล์ใหญ่แค่ไหนก็ถูกโหลดเข้า memory ทั้งก้อน)
@@ -65,12 +68,20 @@ export class DefectsController {
     }
   }
 
-  // อัปโหลดทีหลัง: service เรียกหลังเช็ครอบล็อก/ซ้ำผ่านแล้ว
+  // อัปโหลดทีหลัง: service เรียกหลังเช็ครอบล็อก/ซ้ำผ่านแล้ว และสร้างรูปย่อ 720px ล่วงหน้าแบบไม่บล็อก response
   private imageUploader(
     file?: Express.Multer.File,
   ): (() => Promise<string>) | undefined {
     if (!file) return undefined;
-    return () => this.storageService.uploadImage(file.buffer, 'defects');
+    return async () => {
+      const url = await this.storageService.uploadImage(file.buffer, 'defects');
+      this.storageService.pregenerateThumbnail?.(
+        url,
+        REPORT_ITEM_THUMB_WIDTH,
+        file.buffer,
+      );
+      return url;
+    };
   }
 
   @Post()
@@ -82,9 +93,16 @@ export class DefectsController {
     @Body() createDefectDto: CreateDefectDto,
     @Req() request: RequestWithUser,
   ) {
+    const authUserId =
+      typeof request.user?.sub === 'number' && request.user.sub > 0
+        ? request.user.sub
+        : undefined;
+    const inspectorId = authUserId ?? createDefectDto.inspectorId;
+
     const defect = await this.defectsService.create(
       {
         ...createDefectDto,
+        ...(inspectorId !== undefined && { inspectorId }),
         imageFileSize: file ? file.size : undefined,
       },
       request.user?.role,
@@ -157,13 +175,21 @@ export class DefectsController {
       this.imageUploader(file),
     );
     this.maybeScheduleRegeneration(defect);
-    return defect;
+    // ตอบกลับรูปร่างเดียวกับ GET /defects/round/:roundId และ POST /defects เพื่อให้ frontend upsert ลง list ได้ทันที
+    return this.defectsService.findListItem(defect.defectId);
   }
 
   @Delete(':id')
   @UseGuards(DefectAccessGuard)
   async remove(@Param('id') id: string, @Req() request: RequestWithUser) {
     const defect = await this.defectsService.remove(+id, request.user?.role);
+    // ลบรูปและรูปย่อที่ผูกกับ defect นี้แบบ best-effort เฉพาะเมื่อไม่มีรอบอื่น (ที่ clone มา) อ้างถึงรูปเดียวกันอยู่
+    if (
+      defect.imageUrl &&
+      (await this.defectsService.isImageUrlUnused(defect.imageUrl))
+    ) {
+      void this.storageService.deleteFile?.(defect.imageUrl);
+    }
     this.maybeScheduleRegeneration(defect);
     return defect;
   }

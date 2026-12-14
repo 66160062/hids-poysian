@@ -282,7 +282,13 @@
     </div>
 
     <!-- PDF Report View Dialog -->
-    <q-dialog v-model="showReportDialog" maximized transition-show="slide-up" transition-hide="slide-down">
+    <q-dialog
+      v-model="showReportDialog"
+      maximized
+      transition-show="slide-up"
+      transition-hide="slide-down"
+      @hide="initialReportStatus = null"
+    >
       <q-card class="bg-grey-3 column">
         <!-- Dialog Header -->
         <q-toolbar class="bg-white text-dark shadow-2 z-top">
@@ -325,6 +331,7 @@
             :defects="pdfDefects"
             :summaryItems="pdfSummaryItems"
             :check-freshness="true"
+            :initial-report-status="initialReportStatus"
           />
         </q-card-section>
       </q-card>
@@ -869,6 +876,11 @@ const isGeneratingPdf = ref(false);
 const pdfDataLoaded = ref(false);
 const pdfDefects = ref<Defect[]>([]);
 const pdfSummaryItems = ref<InspectionSummaryItem[]>([]);
+const initialReportStatus = ref<{
+  url: string | null;
+  generatedAt?: string | null;
+  isStale: boolean;
+} | null>(null);
 
 // === Computed Properties สถานะต่างๆ ===
 const isInspected = computed(() => !!jobData.value?.inspectedAt);
@@ -999,6 +1011,7 @@ async function handleViewReport() {
   }
 
   isGeneratingPdf.value = true;
+  initialReportStatus.value = null;
   $q.loading.show({
     spinner: pdfSpinner,
     spinnerColor: 'primary',
@@ -1006,12 +1019,20 @@ async function handleViewReport() {
     backgroundColor: 'white',
   });
   try {
-    const [defectsRes, summaryRes] = await Promise.all([
+    const [defectsRes, summaryRes, reportStatus] = await Promise.all([
       api.get(`/defects/round/${roundId}`),
-      api.get(`/inspection-summary-items/round/${roundId}`)
+      api.get(`/inspection-summary-items/round/${roundId}`),
+      api
+        .get<{ url: string | null; generatedAt?: string | null; isStale: boolean }>(
+          `/inspection-rounds/${roundId}/report`,
+          { params: { lang: locale.value } },
+        )
+        .then((res) => res.data)
+        .catch(() => null),
     ]);
     pdfDefects.value = defectsRes.data;
     pdfSummaryItems.value = summaryRes.data;
+    initialReportStatus.value = reportStatus;
     pdfDataLoaded.value = true;
     showReportDialog.value = true; // เปิด Dialog แสงดรายงาน
 

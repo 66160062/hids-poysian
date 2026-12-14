@@ -390,6 +390,56 @@
               </span>
             </div>
           </div>
+
+          <!-- ผลการตรวจ (ผ่าน / ไม่ผ่าน) -->
+          <div class="row no-wrap items-center q-py-xs">
+            <q-icon
+              :name="form.status === 'verified' ? 'check_circle' : 'cancel'"
+              size="sm"
+              :color="form.status === 'verified' ? 'positive' : 'negative'"
+              class="q-mr-sm"
+            />
+            <div class="row no-wrap rounded-borders shadow-2 overflow-hidden severity-switch q-mr-md">
+              <q-btn
+                unelevated
+                no-caps
+                dense
+                :label="t('inspection.addDefect.resultFail')"
+                :color="form.status !== 'verified' ? 'negative' : 'grey-3'"
+                :text-color="form.status !== 'verified' ? 'white' : 'grey-7'"
+                class="severity-switch__btn"
+                :disable="isLocked"
+                @click="setInspectionStatus('pending_repair')"
+              />
+              <q-btn
+                unelevated
+                no-caps
+                dense
+                :label="t('inspection.addDefect.resultPass')"
+                :color="form.status === 'verified' ? 'positive' : 'grey-3'"
+                :text-color="form.status === 'verified' ? 'white' : 'grey-7'"
+                class="severity-switch__btn"
+                :disable="isLocked"
+                @click="setInspectionStatus('verified')"
+              />
+            </div>
+            <div class="column">
+              <span class="text-caption text-grey-7" style="line-height: 1.2">
+                {{ t('inspection.addDefect.inspectionResult') }}
+              </span>
+              <span
+                class="text-subtitle2 text-weight-bold"
+                :class="form.status === 'verified' ? 'text-positive' : 'text-negative'"
+                style="line-height: 1.2"
+              >
+                {{
+                  form.status === 'verified'
+                    ? t('inspection.addDefect.resultPass')
+                    : t('inspection.addDefect.resultFail')
+                }}
+              </span>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -442,6 +492,7 @@ import { useRouter, useRoute } from 'vue-router';
 // โหลด fabric.js (ก้อนใหญ่) เฉพาะตอนผู้ใช้เปิดเครื่องมือวาดจริงๆ ไม่ต้องโหลดทุกครั้งที่เปิดหน้า
 const ImageAnnotatorDialog = defineAsyncComponent(() => import('src/components/ImageAnnotatorDialog.vue'));
 import { useInspectionStore } from 'src/stores/useInspection';
+import { useAuthStore } from 'src/stores/useAuth';
 import { useRoundLock } from 'src/composables/useRoundLock';
 import { api } from 'src/boot/axios';
 import type { Defect } from 'src/models';
@@ -455,6 +506,7 @@ import { localizedName } from 'src/composables/useLocalizedField';
 const route = useRoute();
 const router = useRouter();
 const inspectionStore = useInspectionStore();
+const authStore = useAuthStore();
 const $q = useQuasar();
 const { t } = useI18n();
 
@@ -476,6 +528,7 @@ interface DefectForm {
   customFloor: string; // ชื่อชั้นที่พิมพ์เอง ใช้เมื่อเลือก "ชั้นอื่นๆ"
   templateId: number | null;
   severity: string;
+  status: 'verified' | 'pending_repair';
   jobType: number | null;
   defectTypes: number[];
   note: string;
@@ -494,6 +547,7 @@ const form = ref<DefectForm>({
   customFloor: '',
   templateId: null,
   severity: 'Minor',
+  status: 'pending_repair',
   jobType: null,
   defectTypes: [],
   note: '',
@@ -736,21 +790,24 @@ const isDuplicateDefect = () => {
     return types.every((id, i) => id === selectedTypes[i]);
   };
 
-  const duplicateInStore = inspectionStore.defects.some((d) =>
-    matchesCurrentForm(
-      d.room?.roomId ?? null,
-      d.subRoom?.subRoomId ?? null,
-      d.floor,
-      d.severity,
-      d.description,
-      d.subCategories.map((s) => s.subCategoryId).sort((a, b) => a - b),
-    ),
-  );
+  const duplicateInStore =
+    inspectionStore.hasDefectsFor(roundId) &&
+    inspectionStore.defects.some((d) =>
+      matchesCurrentForm(
+        d.room?.roomId ?? null,
+        d.subRoom?.subRoomId ?? null,
+        d.floor,
+        d.severity,
+        d.description,
+        d.subCategories.map((s) => s.subCategoryId).sort((a, b) => a - b),
+      ),
+    );
   if (duplicateInStore) return true;
 
   return Object.values(inspectionStore.defectSyncState).some(
     (entry) =>
       entry.isCreate &&
+      String(entry.roundId) === String(roundId) &&
       entry.previewDefect &&
       matchesCurrentForm(
         entry.previewDefect.room?.roomId ?? null,
@@ -771,8 +828,14 @@ const buildLocalSubCategories = () =>
       subCategoryId: s.subCategoryId,
       name: s.name,
       nameEn: s.nameEn ?? null,
-      ...(s.categoryId
-        ? { category: { name: s.categoryId.name, nameEn: s.categoryId.nameEn ?? null, categoryId: s.categoryId.categoryId } }
+      ...(s.category
+        ? {
+            category: {
+              name: s.category.name,
+              nameEn: s.category.nameEn ?? null,
+              categoryId: s.category.categoryId,
+            },
+          }
         : {}),
     }));
 
@@ -794,8 +857,10 @@ const patchDefectLocally = (defectId: number) => {
       ? { floor: { floorId: form.value.floorId, label: floorLabel ?? existing.floor?.label ?? '' } }
       : {}),
     severity: form.value.severity,
+    status: form.value.status,
     subCategories: buildLocalSubCategories(),
     description: form.value.note || '-',
+    ...(form.value.planId ? {} : { plan: null }),
     planId: form.value.planId,
     planX: form.value.planX,
     planY: form.value.planY,
@@ -808,7 +873,7 @@ const buildPreviewDefect = (): Defect => ({
   defectId: -Date.now(),
   description: form.value.note || '-',
   severity: form.value.severity,
-  status: 'pending_repair',
+  status: form.value.status,
   ...(imagePreview.value ? { imageUrl: imagePreview.value } : {}),
   subCategories: buildLocalSubCategories(),
   ...(form.value.roomId
@@ -908,20 +973,20 @@ const handleNext = async () => {
   formData.append('roomId', String(form.value.roomId));
   if (form.value.subRoomId) {
     formData.append('subRoomId', String(form.value.subRoomId));
+  } else if (isEditMode.value) {
+    formData.append('subRoomId', '');
   }
   formData.append('floorId', String(form.value.floorId));
   if (isOtherFloorSelected.value) {
     formData.append('customFloorLabel', form.value.customFloor.trim());
   }
-  formData.append('inspectorId', '1'); // TODO: ดึงจาก auth store
+  const inspectorId = authStore.currentUser?.id;
+  if (!isEditMode.value && inspectorId != null) {
+    formData.append('inspectorId', String(inspectorId));
+  }
   formData.append('severity', form.value.severity);
   formData.append('description', form.value.note || '-');
-
-  if (!isEditMode.value) {
-    formData.append('status', 'pending_repair');
-  } else if (actionFromQuery === 'fail') {
-    formData.append('status', 'pending_repair');
-  }
+  formData.append('status', form.value.status);
 
   // ส่ง subCategoryIds[] ทุกตัวที่เลือก
   form.value.defectTypes.forEach((id) => {
@@ -930,15 +995,23 @@ const handleNext = async () => {
 
   if (form.value.planId) {
     formData.append('planId', String(form.value.planId));
+  } else if (isEditMode.value) {
+    formData.append('planId', '');
   }
   if (form.value.planX !== null && form.value.planX !== undefined) {
     formData.append('planX', String(form.value.planX));
+  } else if (isEditMode.value) {
+    formData.append('planX', '');
   }
   if (form.value.planY !== null && form.value.planY !== undefined) {
     formData.append('planY', String(form.value.planY));
+  } else if (isEditMode.value) {
+    formData.append('planY', '');
   }
   if (form.value.locationZone) {
     formData.append('locationZone', form.value.locationZone);
+  } else if (isEditMode.value) {
+    formData.append('locationZone', '');
   }
 
   if (selectedFile.value) {
@@ -986,6 +1059,7 @@ const handleNext = async () => {
   }
   imagePreview.value = null;
   selectedFile.value = null;
+  form.value.status = 'pending_repair';
   form.value.planX = null;
   form.value.planY = null;
   form.value.locationZone = null;
@@ -1044,6 +1118,11 @@ const setSeverity = (val: boolean) => {
   onSeverityToggle(val);
 };
 
+const setInspectionStatus = (status: 'verified' | 'pending_repair') => {
+  if (isLocked.value) return;
+  form.value.status = status;
+};
+
 // ไม่มี loader เต็มจอแล้ว ฟอร์มขึ้นทันที ส่วน dropdown แสดง loading เองระหว่าง master data ยังมาไม่ครบ
 // (ครั้งแรกของ session เท่านั้น ครั้งถัดไปมาจาก cache)
 onMounted(() => {
@@ -1072,12 +1151,21 @@ async function loadAddDefectData() {
       form.value.floorId = defect.floor?.floorId ?? null;
       form.value.severity = defect.severity;
       severityToggle.value = defect.severity === 'Major';
+      form.value.status =
+        actionFromQuery === 'fail'
+          ? 'pending_repair'
+          : defect.status === 'verified'
+            ? 'verified'
+            : 'pending_repair';
 
       if (defect.subCategories && defect.subCategories.length > 0) {
         form.value.jobType = defect.subCategories[0]?.category?.categoryId ?? null;
         form.value.defectTypes = defect.subCategories.map((s: { subCategoryId: number }) => s.subCategoryId);
       }
-      form.value.note = defect.description !== '--' ? defect.description : '';
+      form.value.note =
+        defect.description && defect.description !== '-' && defect.description !== '--'
+          ? defect.description
+          : '';
 
       form.value.planId = defect.plan?.planId ?? defect.planId ?? null;
       form.value.planX =

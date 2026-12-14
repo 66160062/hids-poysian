@@ -16,6 +16,8 @@ import {
 @Injectable()
 export class AiSummaryService {
   private readonly logger = new Logger(AiSummaryService.name);
+  // กัน background task สำหรับภาษาสำรองซ้อนกันใน (roundId, locale, hash) เดียวกัน
+  private readonly backgroundLocaleTasks = new Map<string, Promise<void>>();
 
   constructor(
     @InjectRepository(InspectionRound)
@@ -74,8 +76,13 @@ export class AiSummaryService {
 
   // เรียกจาก ReportsService ทุกครั้งที่จะ render PDF ใหม่ — ใช้ hash เดียวกับที่ PDF ใช้เช็คว่าข้อมูล defect เปลี่ยนจริงไหม
   // เพื่อไม่ต้องยิง LLM API ซ้ำเวลาข้อมูลไม่เปลี่ยน (ประหยัด cost และ rate limit)
-  // สรุปไทยกับอังกฤษเก็บ hash แยกกัน: ถ้าฉบับใดล้มเหลวจะถูกลองใหม่รอบหน้า โดยไม่ต้องยิงฉบับที่สำเร็จแล้วซ้ำ
-  async generateIfChanged(roundId: number, dataHash: string): Promise<void> {
+  // เมื่อระบุ targetLocale จะ await เฉพาะภาษาที่กำลัง render บน critical path แล้วค่อยสร้างภาษาสำรองแบบ fire-and-forget
+  // เพื่อให้ PDF ไทยไม่ต้องรอ LLM อังกฤษ (และกลับกัน) — ถ้าไม่ระบุ targetLocale จะยังคงสร้างทั้งสองภาษาตามเดิม
+  async generateIfChanged(
+    roundId: number,
+    dataHash: string,
+    targetLocale?: SummaryLocale,
+  ): Promise<void> {
     const round = await this.roundRepo.findOneBy({ roundId });
     if (!round) return;
 
@@ -95,43 +102,115 @@ export class AiSummaryService {
       return;
     }
 
+    if (targetLocale) {
+      const targetFresh = targetLocale === 'en-US' ? englishFresh : thaiFresh;
+      const altLocale: SummaryLocale =
+        targetLocale === 'en-US' ? 'th-TH' : 'en-US';
+      const altFresh = altLocale === 'en-US' ? englishFresh : thaiFresh;
+
+      let stats: RoundStats | null = null;
+      if (!targetFresh) {
+        stats = await this.computeStats(roundId);
+        applyScore(round, stats);
+        await this.generateAndApplyLocale(round, stats, targetLocale, dataHash);
+        await this.roundRepo.save(round);
+      }
+
+      if (!altFresh) {
+        this.scheduleBackgroundLocale(roundId, dataHash, altLocale, stats);
+      }
+      return;
+    }
+
     const stats = await this.computeStats(roundId);
     // ยังบันทึกคะแนนความสมบูรณ์ไว้ได้แม้ AI text จะล้มเหลวทุกตัว เพราะคำนวณจากสูตร ไม่ต้องพึ่ง LLM
     applyScore(round, stats);
 
     if (!thaiFresh) {
-      const thai = await this.llm.generate(
-        buildSummaryPrompt(stats, 'th-TH'),
-        `รอบตรวจ ${roundId} (th-TH)`,
-      );
-      if (thai) {
-        round.aiSummaryText = thai.text;
-        round.aiSummaryProvider = thai.providerId;
-        round.aiSummaryDataHash = dataHash;
-        round.aiSummaryGeneratedAt = new Date();
-      } else {
-        this.logger.error(
-          `รอบตรวจ ${roundId}: AI provider ทุกตัวใน fallback chain ล้มเหลว (ฉบับไทย) บันทึกแค่ % ความสมบูรณ์`,
-        );
-      }
+      await this.generateAndApplyLocale(round, stats, 'th-TH', dataHash);
     }
 
     if (!englishFresh) {
-      const english = await this.llm.generate(
-        buildSummaryPrompt(stats, 'en-US'),
-        `รอบตรวจ ${roundId} (en-US)`,
-      );
-      if (english) {
-        round.aiSummaryTextEn = english.text;
-        round.aiSummaryEnDataHash = dataHash;
-      } else {
-        this.logger.error(
-          `รอบตรวจ ${roundId}: AI provider ทุกตัวใน fallback chain ล้มเหลว (ฉบับอังกฤษ) ใช้ฉบับไทยแทนไปก่อน`,
-        );
-      }
+      await this.generateAndApplyLocale(round, stats, 'en-US', dataHash);
     }
 
     await this.roundRepo.save(round);
+  }
+
+  private async generateAndApplyLocale(
+    round: InspectionRound,
+    stats: RoundStats,
+    locale: SummaryLocale,
+    dataHash: string,
+  ): Promise<void> {
+    const result = await this.llm.generate(
+      buildSummaryPrompt(stats, locale),
+      `รอบตรวจ ${round.roundId} (${locale})`,
+    );
+    if (!result) {
+      this.logger.error(
+        locale === 'en-US'
+          ? `รอบตรวจ ${round.roundId}: AI provider ทุกตัวใน fallback chain ล้มเหลว (ฉบับอังกฤษ) ใช้ฉบับไทยแทนไปก่อน`
+          : `รอบตรวจ ${round.roundId}: AI provider ทุกตัวใน fallback chain ล้มเหลว (ฉบับไทย) บันทึกแค่ % ความสมบูรณ์`,
+      );
+      return;
+    }
+
+    if (locale === 'en-US') {
+      round.aiSummaryTextEn = result.text;
+      round.aiSummaryEnDataHash = dataHash;
+    } else {
+      round.aiSummaryText = result.text;
+      round.aiSummaryProvider = result.providerId;
+      round.aiSummaryDataHash = dataHash;
+      round.aiSummaryGeneratedAt = new Date();
+    }
+  }
+
+  // สร้างสรุปภาษาสำรองเบื้องหลังแบบไม่บล็อกการ render PDF หลัก — อ่าน round สดก่อน save เสมอเพื่อไม่ทับ lastPdfUrl
+  private scheduleBackgroundLocale(
+    roundId: number,
+    dataHash: string,
+    locale: SummaryLocale,
+    precomputedStats: RoundStats | null,
+  ): void {
+    const key = `${roundId}:${locale}:${dataHash}`;
+    if (this.backgroundLocaleTasks.has(key)) return;
+
+    const task = (async () => {
+      try {
+        const stats = precomputedStats ?? (await this.computeStats(roundId));
+        const result = await this.llm.generate(
+          buildSummaryPrompt(stats, locale),
+          `รอบตรวจ ${roundId} (${locale} background)`,
+        );
+        if (!result) return;
+
+        const freshRound = await this.roundRepo.findOneBy({ roundId });
+        if (!freshRound) return;
+
+        if (locale === 'en-US') {
+          if (freshRound.aiSummaryEnDataHash === dataHash) return;
+          freshRound.aiSummaryTextEn = result.text;
+          freshRound.aiSummaryEnDataHash = dataHash;
+        } else {
+          if (freshRound.aiSummaryDataHash === dataHash) return;
+          freshRound.aiSummaryText = result.text;
+          freshRound.aiSummaryProvider = result.providerId;
+          freshRound.aiSummaryDataHash = dataHash;
+          freshRound.aiSummaryGeneratedAt = new Date();
+        }
+        await this.roundRepo.save(freshRound);
+      } catch (error) {
+        this.logger.warn(
+          `รอบตรวจ ${roundId} (${locale} background): สร้างสรุป AI เบื้องหลังไม่สำเร็จ — ${error instanceof Error ? error.message : String(error)}`,
+        );
+      } finally {
+        this.backgroundLocaleTasks.delete(key);
+      }
+    })();
+
+    this.backgroundLocaleTasks.set(key, task);
   }
 
   // ให้ผู้ใช้เลือก provider เองแบบ manual (เช่นปุ่ม "สร้างสรุปใหม่" ในหน้า admin) ไม่ผ่านการเช็ค hash

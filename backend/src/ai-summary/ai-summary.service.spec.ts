@@ -293,6 +293,47 @@ describe('AiSummaryService', () => {
         expect.not.objectContaining({ aiSummaryEnDataHash: 'new-hash' }),
       );
     });
+
+    it('awaits only the targetLocale on the critical path and generates the alternate locale in background', async () => {
+      const round = { roundId: 1, aiSummaryDataHash: 'old-hash' };
+      roundRepo.findOneBy.mockResolvedValue(round);
+      roundRepo.save.mockImplementation((value) => value);
+
+      let resolveEn!: (v: { text: string }) => void;
+      const enPromise = new Promise<{ text: string }>((resolve) => {
+        resolveEn = resolve;
+      });
+      const generate = jest
+        .fn()
+        .mockResolvedValueOnce({ text: 'สรุปภาษาไทย' })
+        .mockReturnValueOnce(enPromise);
+      providerRegistry.getFallbackChain.mockReturnValue([
+        { id: 'gemini', generate },
+      ]);
+
+      // generateIfChanged(..., 'th-TH') ต้องจบได้ทันทีหลัง LLM ไทยตอบ โดยไม่รอ enPromise
+      await service.generateIfChanged(1, 'new-hash', 'th-TH');
+
+      expect(roundRepo.save).toHaveBeenCalledTimes(1);
+      expect(roundRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          aiSummaryText: 'สรุปภาษาไทย',
+          aiSummaryDataHash: 'new-hash',
+        }),
+      );
+
+      // พอ background LLM อังกฤษตอบกลับ ค่อยบันทึกคำแปลอังกฤษตามหลัง
+      resolveEn({ text: 'English background summary' });
+      await new Promise((r) => setImmediate(r));
+      await new Promise((r) => setImmediate(r));
+
+      expect(roundRepo.save).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          aiSummaryTextEn: 'English background summary',
+          aiSummaryEnDataHash: 'new-hash',
+        }),
+      );
+    });
   });
 
   describe('generateWithProvider', () => {

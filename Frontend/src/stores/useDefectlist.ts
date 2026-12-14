@@ -2,31 +2,42 @@ import { ref, computed } from 'vue'
 import { api } from 'src/boot/axios'
 import { t } from 'src/boot/i18n'
 import { formatFloorLabel } from 'src/utils/floorLabel'
-import { localizedName, currentLocale } from 'src/composables/useLocalizedField'
+import { localizedName, localizedText, currentLocale } from 'src/composables/useLocalizedField'
 import { formatLocation } from 'src/utils/location'
+import { countUniqueSpaces, formatSpaceTitle, getSpaceKey } from 'src/utils/defectGrouping'
 
 const API_BASE_URL = import.meta.env.VITE_API_URL as string
 
 // ── Types ────────────────────────────────────────────────────────────────────
+export interface RoomFilterOption {
+  value: string
+  label: string
+}
+
 export interface DefectItem {
-  defectId:      number
-  image:         string
-  location:      string
-  jobType:       string
-  status:        string   // ข้อความที่แสดง (แปลตามภาษาแล้ว) — ใช้ isPassed ตอนเทียบเงื่อนไข
-  isPassed:      boolean
-  tags:          string[]
-  roomName:      string
-  floor:         string
-  categoryNames: string[]
-  severity:      string
-  description:   string
-  createdAt:     string
-  jobId?:        number
-  planId?:       number | null
-  planX?:        number | null
-  planY?:        number | null
-  locationZone?: string | null
+  defectId:        number
+  image:           string
+  location:        string
+  jobType:         string
+  status:          string   // ข้อความที่แสดง (แปลตามภาษาแล้ว) — ใช้ isPassed ตอนเทียบเงื่อนไข
+  isPassed:        boolean
+  tags:            string[]
+  roomId:          number | null
+  subRoomId:       number | null
+  floorId:         number | null
+  spaceKey:        string
+  displayRoomName: string
+  roomName:        string
+  floor:           string
+  categoryNames:   string[]
+  severity:        string
+  description:     string
+  createdAt:       string
+  jobId?:          number
+  planId?:         number | null
+  planX?:          number | null
+  planY?:          number | null
+  locationZone?:   string | null
 }
 
 export interface DefectSummary {
@@ -51,8 +62,8 @@ interface DefectResponse {
   imageUrl?: string
   status: string
   createdAt: string
-  room?: { roomId: number; roomName: string }
-  subRoom?: { subRoomId: number; roomName: string } | null
+  room?: { roomId: number; roomName: string; roomNameEn?: string | null }
+  subRoom?: { subRoomId: number; roomName: string; roomNameEn?: string | null } | null
   floor?: { floorId: number; label: string; labelEn?: string | null }
   subCategories?: DefectSubCategoryResponse[]
   planId?: number | null
@@ -86,6 +97,7 @@ export function useDefectList() {
         ? await api.get<DefectResponse[]>(`/defects/round/${latestRound.roundId}`, { params })
         : { data: [] as DefectResponse[] }
 
+      const locale = currentLocale()
       allDefectItems.value = defects.map((defect) => {
         const categoryNames = Array.from(
           new Set(
@@ -94,9 +106,12 @@ export function useDefectList() {
               .filter((name): name is string => !!name),
           ),
         )
-        const roomName = defect.room?.roomName || '-'
-        const subRoomName = defect.subRoom?.roomName || ''
-        const floorLabel = formatFloorLabel(defect.floor?.label, defect.floor?.labelEn, currentLocale())
+        const roomName = defect.room
+          ? localizedText(defect.room.roomName, defect.room.roomNameEn) || '-'
+          : '-'
+        const displayRoomName = formatSpaceTitle(defect, locale, '-')
+        const floorLabel = formatFloorLabel(defect.floor?.label, defect.floor?.labelEn, locale)
+        const spaceKey = getSpaceKey(defect)
 
         return {
           defectId: defect.defectId,
@@ -105,11 +120,16 @@ export function useDefectList() {
               ? defect.imageUrl
               : `${API_BASE_URL}${defect.imageUrl}`
             : '',
-          location: formatLocation([roomName, subRoomName, floorLabel]),
+          location: formatLocation([displayRoomName, floorLabel]),
           jobType: categoryNames.join(', ') || '-',
           status: defect.status === 'verified' ? t('stores.defectList.statusPassed') : t('stores.defectList.statusFailed'),
           isPassed: defect.status === 'verified',
           tags: (defect.subCategories ?? []).map((sub) => localizedName(sub)),
+          roomId: defect.room?.roomId ?? null,
+          subRoomId: defect.subRoom?.subRoomId ?? null,
+          floorId: defect.floor?.floorId ?? null,
+          spaceKey,
+          displayRoomName,
           roomName,
           floor: floorLabel,
           categoryNames,
@@ -143,8 +163,16 @@ export function useDefectList() {
     const items = allDefectItems.value
     const passed = items.filter((item) => item.isPassed).length
     return {
-      rooms:    new Set(items.map((item) => item.roomName)).size,
-      jobTypes: new Set(items.flatMap((item) => item.categoryNames)).size,
+      rooms: countUniqueSpaces(
+        items.map((item) => ({
+          floor: item.floorId != null ? { floorId: item.floorId } : null,
+          room: item.roomId != null ? { roomId: item.roomId } : null,
+          subRoom: item.subRoomId != null ? { subRoomId: item.subRoomId } : null,
+        })),
+      ),
+      jobTypes: new Set(
+        items.flatMap((item) => item.categoryNames).filter((name) => Boolean(name) && name !== '-'),
+      ).size,
       total:    items.length,
       passed,
       failed:   items.length - passed,
@@ -160,13 +188,14 @@ export function useDefectList() {
 
       const matchSearch = !q
         || item.location.toLowerCase().includes(q)
+        || item.displayRoomName.toLowerCase().includes(q)
         || item.jobType.toLowerCase().includes(q)
         || item.roomName.toLowerCase().includes(q)
         || item.tags.some((tag) => tag.toLowerCase().includes(q))
 
       const matchRoom = selectedRooms.value.length === 0
         || selectedRooms.value.includes(allLabel)
-        || selectedRooms.value.includes(item.roomName)
+        || selectedRooms.value.includes(item.spaceKey)
 
       const matchFloor = selectedFloors.value.length === 0
         || selectedFloors.value.includes(allLabel)
@@ -200,9 +229,18 @@ export function useDefectList() {
   })
 
   // ── Filter options (มาจากข้อมูลจริงที่ดึงมา) ───────────────────────────────
+  const filterRoomOptions = computed<RoomFilterOption[]>(() => {
+    const byKey = new Map<string, string>()
+    for (const item of allDefectItems.value) {
+      if (!byKey.has(item.spaceKey)) {
+        byKey.set(item.spaceKey, item.location)
+      }
+    }
+    return Array.from(byKey.entries()).map(([value, label]) => ({ value, label }))
+  })
   const filterRooms = computed(() => [
     t('stores.defectList.all'),
-    ...Array.from(new Set(allDefectItems.value.map((item) => item.roomName))),
+    ...filterRoomOptions.value.map((opt) => opt.label),
   ])
   const filterFloors = computed(() => [
     t('stores.defectList.all'),
@@ -247,6 +285,7 @@ export function useDefectList() {
     isLoading,
     // filter options
     filterRooms,
+    filterRoomOptions,
     filterFloors,
     filterPlanPosition,
     filterJobTypes,

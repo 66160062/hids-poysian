@@ -209,6 +209,8 @@ export default {
     severity: 'ความรุนแรง:',
     passed: 'ผ่าน',
     failed: 'ไม่ผ่าน',
+    markPass: 'ผ่าน',
+    markFail: 'ไม่ผ่าน',
     syncing: 'กำลังบันทึก…',
     syncError: 'บันทึกไม่สำเร็จ',
     retry: 'ลองใหม่',

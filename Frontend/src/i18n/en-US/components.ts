@@ -210,6 +210,8 @@ export default {
     severity: 'Severity:',
     passed: 'Passed',
     failed: 'Failed',
+    markPass: 'Pass',
+    markFail: 'Fail',
     syncing: 'Saving…',
     syncError: 'Failed to save',
     retry: 'Retry',
