@@ -403,7 +403,7 @@
         </q-card-section>
       </q-card>
 
-      <!-- Contractor Progress Section -->
+      <!-- Contractor Progress Section (informational / optional) -->
       <div v-if="hasApprovedRound && !isJobClosed" class="q-mb-lg">
         <div class="row items-center justify-between q-mb-sm">
           <div class="text-subtitle2 text-weight-bold">
@@ -411,7 +411,7 @@
           </div>
           <div
             class="text-caption text-weight-bold tabular-nums"
-            :class="job.contractorProgress >= 50 ? 'text-positive' : 'text-orange'"
+            :class="job.contractorProgress >= 100 ? 'text-positive' : 'text-primary'"
           >
             {{ Math.round(job.contractorProgress) }}%
           </div>
@@ -420,15 +420,11 @@
           rounded
           size="10px"
           :value="job.contractorProgress / 100"
-          :color="job.contractorProgress >= 50 ? 'positive' : 'orange'"
+          :color="job.contractorProgress >= 100 ? 'positive' : 'primary'"
           class="q-mb-xs"
         />
         <div class="text-caption text-grey-6 text-right">
-          {{
-            job.contractorProgress >= 50
-              ? t('adminJobs.inspection.readyForRound2')
-              : t('adminJobs.inspection.waitFor50Percent')
-          }}
+          {{ t('adminJobs.inspection.contractorProgressOptionalHint') }}
         </div>
       </div>
 
@@ -1822,21 +1818,7 @@ const formatDateDisplay = (dateStr: string) => {
 };
 
 const onCreateRound = () => {
-  if (hasApprovedRound.value && !isJobClosed.value && job.value.contractorProgress < 50) {
-    $q.dialog({
-      title: t('adminJobs.inspection.confirmCreateRoundTitle'),
-      message: t('adminJobs.inspection.confirmCreateRoundMessage', {
-        percent: Math.round(job.value.contractorProgress),
-      }),
-      cancel: { label: t('adminJobs.inspection.cancel'), flat: true, color: 'grey-7' },
-      ok: { label: t('adminJobs.inspection.confirmCreate'), color: 'primary' },
-      persistent: true,
-    }).onOk(() => {
-      openCreateRoundDialog();
-    });
-  } else {
-    openCreateRoundDialog();
-  }
+  openCreateRoundDialog();
 };
 
 const openCreateRoundDialog = () => {

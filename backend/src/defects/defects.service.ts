@@ -227,6 +227,7 @@ export class DefectsService {
 
     const defect = this.defectsRepo.create({
       ...createDefectDto,
+      status: createDefectDto.status ?? DefectStatus.PENDING_REPAIR,
       round,
       room,
       floor: { floorId: createDefectDto.floorId },

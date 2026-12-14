@@ -390,6 +390,56 @@
               </span>
             </div>
           </div>
+
+          <!-- ผลการตรวจ (ผ่าน / ไม่ผ่าน) -->
+          <div class="row no-wrap items-center q-py-xs">
+            <q-icon
+              :name="form.status === 'verified' ? 'check_circle' : 'cancel'"
+              size="sm"
+              :color="form.status === 'verified' ? 'positive' : 'negative'"
+              class="q-mr-sm"
+            />
+            <div class="row no-wrap rounded-borders shadow-2 overflow-hidden severity-switch q-mr-md">
+              <q-btn
+                unelevated
+                no-caps
+                dense
+                :label="t('inspection.addDefect.resultFail')"
+                :color="form.status !== 'verified' ? 'negative' : 'grey-3'"
+                :text-color="form.status !== 'verified' ? 'white' : 'grey-7'"
+                class="severity-switch__btn"
+                :disable="isLocked"
+                @click="setInspectionStatus('pending_repair')"
+              />
+              <q-btn
+                unelevated
+                no-caps
+                dense
+                :label="t('inspection.addDefect.resultPass')"
+                :color="form.status === 'verified' ? 'positive' : 'grey-3'"
+                :text-color="form.status === 'verified' ? 'white' : 'grey-7'"
+                class="severity-switch__btn"
+                :disable="isLocked"
+                @click="setInspectionStatus('verified')"
+              />
+            </div>
+            <div class="column">
+              <span class="text-caption text-grey-7" style="line-height: 1.2">
+                {{ t('inspection.addDefect.inspectionResult') }}
+              </span>
+              <span
+                class="text-subtitle2 text-weight-bold"
+                :class="form.status === 'verified' ? 'text-positive' : 'text-negative'"
+                style="line-height: 1.2"
+              >
+                {{
+                  form.status === 'verified'
+                    ? t('inspection.addDefect.resultPass')
+                    : t('inspection.addDefect.resultFail')
+                }}
+              </span>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -478,6 +528,7 @@ interface DefectForm {
   customFloor: string; // ชื่อชั้นที่พิมพ์เอง ใช้เมื่อเลือก "ชั้นอื่นๆ"
   templateId: number | null;
   severity: string;
+  status: 'verified' | 'pending_repair';
   jobType: number | null;
   defectTypes: number[];
   note: string;
@@ -496,6 +547,7 @@ const form = ref<DefectForm>({
   customFloor: '',
   templateId: null,
   severity: 'Minor',
+  status: 'pending_repair',
   jobType: null,
   defectTypes: [],
   note: '',
@@ -805,6 +857,7 @@ const patchDefectLocally = (defectId: number) => {
       ? { floor: { floorId: form.value.floorId, label: floorLabel ?? existing.floor?.label ?? '' } }
       : {}),
     severity: form.value.severity,
+    status: form.value.status,
     subCategories: buildLocalSubCategories(),
     description: form.value.note || '-',
     ...(form.value.planId ? {} : { plan: null }),
@@ -820,7 +873,7 @@ const buildPreviewDefect = (): Defect => ({
   defectId: -Date.now(),
   description: form.value.note || '-',
   severity: form.value.severity,
-  status: 'pending_repair',
+  status: form.value.status,
   ...(imagePreview.value ? { imageUrl: imagePreview.value } : {}),
   subCategories: buildLocalSubCategories(),
   ...(form.value.roomId
@@ -933,12 +986,7 @@ const handleNext = async () => {
   }
   formData.append('severity', form.value.severity);
   formData.append('description', form.value.note || '-');
-
-  if (!isEditMode.value) {
-    formData.append('status', 'pending_repair');
-  } else if (actionFromQuery === 'fail') {
-    formData.append('status', 'pending_repair');
-  }
+  formData.append('status', form.value.status);
 
   // ส่ง subCategoryIds[] ทุกตัวที่เลือก
   form.value.defectTypes.forEach((id) => {
@@ -1011,6 +1059,7 @@ const handleNext = async () => {
   }
   imagePreview.value = null;
   selectedFile.value = null;
+  form.value.status = 'pending_repair';
   form.value.planX = null;
   form.value.planY = null;
   form.value.locationZone = null;
@@ -1069,6 +1118,11 @@ const setSeverity = (val: boolean) => {
   onSeverityToggle(val);
 };
 
+const setInspectionStatus = (status: 'verified' | 'pending_repair') => {
+  if (isLocked.value) return;
+  form.value.status = status;
+};
+
 // ไม่มี loader เต็มจอแล้ว ฟอร์มขึ้นทันที ส่วน dropdown แสดง loading เองระหว่าง master data ยังมาไม่ครบ
 // (ครั้งแรกของ session เท่านั้น ครั้งถัดไปมาจาก cache)
 onMounted(() => {
@@ -1097,6 +1151,12 @@ async function loadAddDefectData() {
       form.value.floorId = defect.floor?.floorId ?? null;
       form.value.severity = defect.severity;
       severityToggle.value = defect.severity === 'Major';
+      form.value.status =
+        actionFromQuery === 'fail'
+          ? 'pending_repair'
+          : defect.status === 'verified'
+            ? 'verified'
+            : 'pending_repair';
 
       if (defect.subCategories && defect.subCategories.length > 0) {
         form.value.jobType = defect.subCategories[0]?.category?.categoryId ?? null;

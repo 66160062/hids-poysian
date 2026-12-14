@@ -92,6 +92,40 @@
       </div>
     </div>
 
+    <!-- Inline 1-tap Pass / Fail actions -->
+    <div v-if="canQuickVerify" class="quick-status-row row no-wrap q-gutter-x-sm q-mt-sm q-pt-sm" @click.stop>
+      <q-btn
+        dense
+        no-caps
+        :unelevated="defect.status === 'verified'"
+        :outline="defect.status !== 'verified'"
+        color="positive"
+        :text-color="defect.status === 'verified' ? 'white' : 'positive'"
+        :icon="defect.status === 'verified' ? 'check_circle' : 'check'"
+        :label="t('components.defectDetailCard.markPass')"
+        class="col quick-status-btn"
+        size="sm"
+        :loading="statusUpdating === 'verified'"
+        :disable="Boolean(statusUpdating)"
+        @click.stop="onSelectStatus('verified')"
+      />
+      <q-btn
+        dense
+        no-caps
+        :unelevated="defect.status !== 'verified'"
+        :outline="defect.status === 'verified'"
+        color="negative"
+        :text-color="defect.status !== 'verified' ? 'white' : 'negative'"
+        :icon="defect.status !== 'verified' ? 'cancel' : 'close'"
+        :label="t('components.defectDetailCard.markFail')"
+        class="col quick-status-btn"
+        size="sm"
+        :loading="statusUpdating === 'pending_repair'"
+        :disable="Boolean(statusUpdating)"
+        @click.stop="onSelectStatus('pending_repair')"
+      />
+    </div>
+
     <!-- Inline retry row, expands when the ⚠️ badge is tapped -->
     <div v-if="syncStatus === 'error' && expanded" class="sync-error-row q-mt-sm q-pa-sm" @click.stop>
       <div class="text-caption text-negative q-mb-xs">{{ syncError || t('components.defectDetailCard.syncError') }}</div>
@@ -136,7 +170,7 @@ function severityColor(severity: string): string {
   return map[severity] ?? 'grey';
 }
 
-defineProps({
+const props = defineProps({
   defect: {
     type: Object,
     required: true,
@@ -149,9 +183,27 @@ defineProps({
     type: String,
     default: '',
   },
+  canQuickVerify: {
+    type: Boolean,
+    default: false,
+  },
+  statusUpdating: {
+    type: String as () => 'verified' | 'pending_repair' | null,
+    default: null,
+  },
 });
 
-defineEmits(['click', 'retry']);
+const emit = defineEmits<{
+  (e: 'click'): void;
+  (e: 'retry'): void;
+  (e: 'update-status', status: 'verified' | 'pending_repair'): void;
+}>();
+
+function onSelectStatus(targetStatus: 'verified' | 'pending_repair') {
+  if (props.statusUpdating) return;
+  if (props.defect.status === targetStatus) return;
+  emit('update-status', targetStatus);
+}
 </script>
 
 <style scoped>
@@ -221,5 +273,15 @@ defineEmits(['click', 'retry']);
 .status-pill--missing {
   background: #fdeee8;
   color: #b9490a;
+}
+
+.quick-status-row {
+  border-top: 1px solid #f0f0f0;
+}
+
+.quick-status-btn {
+  border-radius: 6px;
+  font-weight: 600;
+  min-height: 32px;
 }
 </style>

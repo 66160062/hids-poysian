@@ -96,6 +96,7 @@ export class CreateDefectDto {
     example: DefectStatus.PENDING_REPAIR,
     required: false,
   })
+  @IsOptional()
   @IsEnum(DefectStatus)
   status?: DefectStatus;
 

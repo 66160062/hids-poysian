@@ -963,6 +963,78 @@ describe('DefectsService', () => {
     });
   });
 
+  describe('direct Pass/Fail status without contractor', () => {
+    const baseDto = {
+      roundId: 7,
+      subCategoryIds: [1],
+      inspectorId: 1,
+      roomId: 3,
+      floorId: 1,
+      severity: 'Minor',
+      description: 'สีผนังไม่เรียบ',
+    };
+
+    beforeEach(() => {
+      repoMock.findOneByOrFail.mockResolvedValue({
+        roundId: 7,
+        status: 'DRAFT',
+      });
+      repoMock.findBy.mockResolvedValue([{ subCategoryId: 1 }]);
+      roomsRepo.findOneByOrFail.mockResolvedValue({ roomId: 3 });
+      defectsRepo.create.mockImplementation((value) => value);
+      defectsRepo.save.mockImplementation((value) => ({
+        ...value,
+        defectId: 77,
+      }));
+    });
+
+    it('defaults status to pending_repair when omitted on create', async () => {
+      const saved = await service.create(baseDto);
+
+      expect(saved.status).toBe(DefectStatus.PENDING_REPAIR);
+      expect(defectsRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({ status: DefectStatus.PENDING_REPAIR }),
+      );
+    });
+
+    it.each([DefectStatus.VERIFIED, DefectStatus.REJECTED])(
+      'persists explicit initial status "%s" on create without contractor',
+      async (status) => {
+        const saved = await service.create({ ...baseDto, status });
+
+        expect(saved.status).toBe(status);
+        expect(defectsRepo.save).toHaveBeenCalledWith(
+          expect.objectContaining({ status }),
+        );
+      },
+    );
+
+    it('toggles status directly via PATCH without files or contractor updates', async () => {
+      const existing = {
+        defectId: 11,
+        description: 'ผนังร้าว',
+        severity: 'Minor',
+        status: DefectStatus.PENDING_REPAIR,
+        updatedBy: null,
+        contractorImageUrl: null,
+        contractorNote: null,
+        round: { roundId: 7, status: 'DRAFT' },
+      };
+      defectsRepo.findOneOrFail.mockResolvedValue(existing);
+      defectsRepo.save.mockImplementation((value) => value);
+
+      const verified = await service.update(11, {
+        status: DefectStatus.VERIFIED,
+      });
+      expect(verified.status).toBe(DefectStatus.VERIFIED);
+
+      const rejected = await service.update(11, {
+        status: DefectStatus.REJECTED,
+      });
+      expect(rejected.status).toBe(DefectStatus.REJECTED);
+    });
+  });
+
   it('should reject contractor update for locked jobs', async () => {
     defectsRepo.findOneOrFail.mockResolvedValue({
       defectId: 11,

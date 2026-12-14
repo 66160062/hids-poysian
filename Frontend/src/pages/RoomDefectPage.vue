@@ -54,8 +54,11 @@
               :defect="toCardData(defect)"
               :sync-status="store.defectSyncState[defect.defectId]?.status"
               :sync-error="store.defectSyncState[defect.defectId]?.error ?? ''"
+              :can-quick-verify="!isLocked"
+              :status-updating="statusUpdatingMap[defect.defectId] ?? null"
               @click="onEditDefectClick(defect)"
               @retry="store.retryDefectSync(defect.defectId)"
+              @update-status="(status) => onQuickStatusUpdate(defect, status)"
             />
             <DefectDetailCard
               v-for="pending in pendingCreateCards"
@@ -254,6 +257,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
 
 import DefectDetailCard from '../components/DefectDetailCard.vue';
@@ -268,6 +272,7 @@ import type { Defect } from 'src/models';
 // ── Route ─────────────────────────────────────────────────────
 
 const { t } = useI18n();
+const $q = useQuasar();
 const route = useRoute();
 const router = useRouter();
 const roundId = computed(() => route.params.roundId as string);
@@ -448,6 +453,26 @@ function toCardData(d: Defect) {
     locationZone: d.locationZone,
   };
 }
+
+// ── Quick Pass / Fail ─────────────────────────────────────────
+
+const statusUpdatingMap = ref<Record<number, 'verified' | 'pending_repair' | null>>({});
+
+const onQuickStatusUpdate = async (defect: Defect, status: 'verified' | 'pending_repair') => {
+  if (isLocked.value || defect.status === status || statusUpdatingMap.value[defect.defectId]) return;
+  statusUpdatingMap.value[defect.defectId] = status;
+  try {
+    await store.quickUpdateDefectStatus(defect.defectId, status);
+  } catch {
+    $q.notify({
+      message: t('inspection.addDefect.saveError'),
+      color: 'negative',
+      icon: 'error',
+    });
+  } finally {
+    delete statusUpdatingMap.value[defect.defectId];
+  }
+};
 
 // ── Navigation ────────────────────────────────────────────────
 

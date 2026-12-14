@@ -523,6 +523,28 @@ export const useInspectionStore = defineStore('inspection', () => {
     }
   }
 
+  async function quickUpdateDefectStatus(id: number, status: 'verified' | 'pending_repair') {
+    const target = defects.value.find((d) => d.defectId === id);
+    if (!target || target.status === status) return;
+
+    const previousStatus = target.status;
+    target.status = status;
+
+    const formData = new FormData();
+    formData.append('status', status);
+
+    try {
+      const result = await updateDefect(id, formData);
+      if (isDefect(result) && defectsRoundId.value) {
+        upsertDefect(defectsRoundId.value, result);
+      }
+    } catch (err) {
+      const current = defects.value.find((d) => d.defectId === id);
+      if (current) current.status = previousStatus;
+      throw err;
+    }
+  }
+
   async function deleteDefect(id: number) {
     try {
       const res = await api.delete(`/defects/${id}`);
@@ -697,6 +719,7 @@ export const useInspectionStore = defineStore('inspection', () => {
     findGroupByKey,
     saveDefect,
     updateDefect,
+    quickUpdateDefectStatus,
     deleteDefect,
     clearData,
     // ใหม่
