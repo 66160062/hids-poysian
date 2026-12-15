@@ -1,0 +1,347 @@
+{
+  "src/activity-logs/activity-logs.service.spec.ts": {
+    "@typescript-eslint/no-unsafe-return": {
+      "count": 2
+    }
+  },
+  "src/addresses/addresses.controller.spec.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 3
+    }
+  },
+  "src/admin/admin.service.spec.ts": {
+    "@typescript-eslint/no-unsafe-assignment": {
+      "count": 1
+    },
+    "@typescript-eslint/no-unsafe-return": {
+      "count": 2
+    }
+  },
+  "src/admin/admin.service.ts": {
+    "@typescript-eslint/no-unsafe-enum-comparison": {
+      "count": 2
+    },
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "src/ai-summary/ai-summary.service.spec.ts": {
+    "@typescript-eslint/no-unsafe-member-access": {
+      "count": 1
+    },
+    "@typescript-eslint/no-unsafe-return": {
+      "count": 9
+    }
+  },
+  "src/assignments/assignments.controller.spec.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 4
+    },
+    "prettier/prettier": {
+      "count": 1
+    }
+  },
+  "src/assignments/assignments.service.spec.ts": {
+    "@typescript-eslint/no-unsafe-return": {
+      "count": 4
+    }
+  },
+  "src/auth/auth.guard.spec.ts": {
+    "@typescript-eslint/no-unsafe-member-access": {
+      "count": 1
+    }
+  },
+  "src/auth/auth.guard.ts": {
+    "@typescript-eslint/no-unsafe-assignment": {
+      "count": 5
+    },
+    "@typescript-eslint/no-unsafe-call": {
+      "count": 1
+    },
+    "@typescript-eslint/no-unsafe-member-access": {
+      "count": 4
+    },
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "src/auth/auth.service.spec.ts": {
+    "prettier/prettier": {
+      "count": 1
+    }
+  },
+  "src/auth/auth.service.ts": {
+    "prettier/prettier": {
+      "count": 2
+    }
+  },
+  "src/auth/inspector-self-or-admin.guard.ts": {
+    "@typescript-eslint/no-unsafe-assignment": {
+      "count": 1
+    },
+    "@typescript-eslint/no-unsafe-member-access": {
+      "count": 2
+    }
+  },
+  "src/auth/job-access.guard.ts": {
+    "@typescript-eslint/no-unsafe-assignment": {
+      "count": 1
+    },
+    "@typescript-eslint/no-unsafe-member-access": {
+      "count": 5
+    }
+  },
+  "src/auth/link-token.guard.ts": {
+    "@typescript-eslint/no-unsafe-assignment": {
+      "count": 2
+    },
+    "@typescript-eslint/no-unsafe-member-access": {
+      "count": 3
+    }
+  },
+  "src/auth/round-access.guard.ts": {
+    "@typescript-eslint/no-unsafe-assignment": {
+      "count": 1
+    },
+    "@typescript-eslint/no-unsafe-member-access": {
+      "count": 5
+    }
+  },
+  "src/common/filters/typeorm-exception.filter.spec.ts": {
+    "@typescript-eslint/no-unsafe-member-access": {
+      "count": 1
+    },
+    "prettier/prettier": {
+      "count": 3
+    }
+  },
+  "src/common/filters/typeorm-exception.filter.ts": {
+    "prettier/prettier": {
+      "count": 9
+    }
+  },
+  "src/construction-daily-reports/construction-daily-reports.service.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "src/daily-reports/daily-reports.service.spec.ts": {
+    "@typescript-eslint/no-unnecessary-type-assertion": {
+      "count": 2
+    },
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "src/daily-reports/dto/create-daily-report-round.dto.ts": {
+    "prettier/prettier": {
+      "count": 1
+    }
+  },
+  "src/defect-sub-categories/defect-sub-categories.service.spec.ts": {
+    "@typescript-eslint/no-unsafe-return": {
+      "count": 1
+    }
+  },
+  "src/defects/defects.service.spec.ts": {
+    "@typescript-eslint/no-unnecessary-type-assertion": {
+      "count": 5
+    },
+    "@typescript-eslint/no-unsafe-assignment": {
+      "count": 3
+    },
+    "@typescript-eslint/no-unsafe-member-access": {
+      "count": 3
+    },
+    "@typescript-eslint/no-unsafe-return": {
+      "count": 35
+    },
+    "prettier/prettier": {
+      "count": 6
+    }
+  },
+  "src/defects/defects.service.ts": {
+    "@typescript-eslint/no-unsafe-assignment": {
+      "count": 4
+    },
+    "@typescript-eslint/no-unsafe-enum-comparison": {
+      "count": 1
+    }
+  },
+  "src/defects/guards/defect-access.guard.ts": {
+    "@typescript-eslint/no-unsafe-assignment": {
+      "count": 1
+    },
+    "@typescript-eslint/no-unsafe-member-access": {
+      "count": 4
+    }
+  },
+  "src/floor/floor.controller.spec.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 4
+    }
+  },
+  "src/floor/floor.service.spec.ts": {
+    "@typescript-eslint/no-unsafe-return": {
+      "count": 1
+    },
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "src/floor/floor.service.ts": {
+    "prettier/prettier": {
+      "count": 9
+    }
+  },
+  "src/house-plans/dto/create-house-plan.dto.ts": {
+    "prettier/prettier": {
+      "count": 1
+    }
+  },
+  "src/house-plans/dto/update-house-plan.dto.ts": {
+    "prettier/prettier": {
+      "count": 1
+    }
+  },
+  "src/house-plans/house-plans.service.spec.ts": {
+    "@typescript-eslint/no-unsafe-assignment": {
+      "count": 1
+    },
+    "@typescript-eslint/no-unsafe-return": {
+      "count": 12
+    },
+    "@typescript-eslint/require-await": {
+      "count": 9
+    },
+    "prettier/prettier": {
+      "count": 1
+    }
+  },
+  "src/inspection-jobs/inspection-jobs.service.spec.ts": {
+    "prettier/prettier": {
+      "count": 6
+    }
+  },
+  "src/inspection-jobs/inspection-jobs.service.ts": {
+    "@typescript-eslint/no-unsafe-assignment": {
+      "count": 1
+    },
+    "@typescript-eslint/no-unsafe-enum-comparison": {
+      "count": 3
+    },
+    "@typescript-eslint/no-unsafe-member-access": {
+      "count": 3
+    }
+  },
+  "src/inspection-rounds/inspection-rounds.controller.spec.ts": {
+    "@typescript-eslint/unbound-method": {
+      "count": 1
+    }
+  },
+  "src/inspection-rounds/inspection-rounds.service.spec.ts": {
+    "@typescript-eslint/no-unsafe-assignment": {
+      "count": 2
+    },
+    "@typescript-eslint/no-unsafe-return": {
+      "count": 6
+    }
+  },
+  "src/inspection-summary-items/guards/summary-item-access.guard.ts": {
+    "@typescript-eslint/no-unsafe-assignment": {
+      "count": 1
+    },
+    "@typescript-eslint/no-unsafe-member-access": {
+      "count": 4
+    }
+  },
+  "src/inspection-summary-items/inspection-summary-items.service.spec.ts": {
+    "@typescript-eslint/no-unsafe-return": {
+      "count": 11
+    }
+  },
+  "src/inspection-team-members/inspection-team-members.controller.spec.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 3
+    }
+  },
+  "src/inspection-team-members/inspection-team-members.service.spec.ts": {
+    "@typescript-eslint/no-unsafe-return": {
+      "count": 2
+    }
+  },
+  "src/ratings/ratings.service.ts": {
+    "@typescript-eslint/no-unsafe-member-access": {
+      "count": 1
+    }
+  },
+  "src/repair-records/repair-records.controller.spec.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 3
+    }
+  },
+  "src/repair-records/repair-records.service.spec.ts": {
+    "@typescript-eslint/no-unsafe-return": {
+      "count": 4
+    }
+  },
+  "src/reports/reports.service.spec.ts": {
+    "prettier/prettier": {
+      "count": 1
+    }
+  },
+  "src/rooms/rooms.service.spec.ts": {
+    "@typescript-eslint/no-unsafe-return": {
+      "count": 1
+    }
+  },
+  "src/storage/storage.service.spec.ts": {
+    "@typescript-eslint/no-unsafe-assignment": {
+      "count": 6
+    },
+    "@typescript-eslint/no-unsafe-call": {
+      "count": 7
+    },
+    "@typescript-eslint/no-unsafe-member-access": {
+      "count": 12
+    }
+  },
+  "src/sub-rooms/sub-rooms.controller.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "src/summary-template-options/summary-template-options.service.spec.ts": {
+    "@typescript-eslint/no-unsafe-return": {
+      "count": 3
+    }
+  },
+  "src/summary-templates/summary-templates.service.spec.ts": {
+    "@typescript-eslint/no-unsafe-return": {
+      "count": 1
+    }
+  },
+  "src/teams/teams.service.spec.ts": {
+    "@typescript-eslint/no-unsafe-return": {
+      "count": 3
+    }
+  },
+  "src/users/dto/create-user.dto.spec.ts": {
+    "prettier/prettier": {
+      "count": 1
+    }
+  },
+  "src/users/users.service.spec.ts": {
+    "@typescript-eslint/no-unsafe-return": {
+      "count": 4
+    },
+    "prettier/prettier": {
+      "count": 4
+    }
+  },
+  "src/users/users.service.ts": {
+    "prettier/prettier": {
+      "count": 9
+    }
+  }
+}
