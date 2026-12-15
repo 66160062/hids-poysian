@@ -53,4 +53,17 @@ export class InspectionSummaryItem {
   // มีค่า = แถวนี้คือรูปหลักฐาน 1 รูป
   @Column({ type: 'text', nullable: true })
   photoUrl?: string | null;
+
+  // คำตอบที่ผู้ตรวจพิมพ์ระบุเองเฉพาะรอบตรวจนี้ (เช่น ขนาดเมนเบรคเกอร์ "63 แอมป์") — option เป็น null
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  customGroup?: string | null;
+
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  customGroupEn?: string | null;
+
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  customValue?: string | null;
+
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  customValueEn?: string | null;
 }

@@ -2053,6 +2053,20 @@ const summaryCategories = computed<SummaryCategory[]>(() => {
         topic.photos.push(item.photoUrl);
         return;
       }
+      if (item.customValue) {
+        const group = item.customGroup ?? '';
+        let answer = topic.answers.find((a) => a.group === group);
+        if (!answer) {
+          answer = { group, groupEn: item.customGroupEn ?? null, values: [] };
+          topic.answers.push(answer);
+        }
+        answer.values.push({ th: item.customValue, en: item.customValueEn ?? null });
+        if (!topic.note && item.detailValue?.trim()) {
+          topic.note = item.detailValue.trim();
+          topic.noteEn = item.detailValueEn?.trim() ?? '';
+        }
+        return;
+      }
       if (!item.option) return;
 
       const group = item.option.group ?? '';

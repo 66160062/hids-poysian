@@ -138,7 +138,7 @@
 
                   <!-- Group options -->
                   <div
-                    v-for="(options, groupName) in groupOptions(template.options)"
+                    v-for="(options, groupName) in groupOptions(template)"
                     :key="groupName"
                     class="q-mb-sm"
                   >
@@ -157,14 +157,32 @@
                     </div>
 
                     <!-- Radio -->
-                    <q-option-group
-                      v-else
-                      :options="options.map((o) => ({ label: o.value, value: o.optionId }))"
-                      :model-value="getSelected(template.templateId, groupName)"
-                      type="radio"
-                      :disable="isLocked"
-                      @update:model-value="selectOption(template.templateId, $event, groupName)"
-                    />
+                    <template v-else>
+                      <q-option-group
+                        :options="radioOptionsFor(groupName, options)"
+                        :model-value="getSelected(template.templateId, groupName)"
+                        type="radio"
+                        :disable="isLocked"
+                        @update:model-value="selectOption(template.templateId, $event, groupName)"
+                      />
+                      <q-input
+                        v-if="
+                          allowsCustomInput(groupName) &&
+                          getSelected(template.templateId, groupName) === CUSTOM_OPTION_SENTINEL
+                        "
+                        :model-value="getCustomValue(template.templateId, groupName)"
+                        outlined
+                        dense
+                        :placeholder="t('inspection.report.customBreakerPlaceholder')"
+                        :suffix="t('inspection.report.ampUnit')"
+                        class="q-mt-xs q-ml-lg"
+                        style="max-width: 280px"
+                        :disable="isLocked"
+                        @update:model-value="
+                          setCustomValue(template.templateId, groupName, String($event ?? ''))
+                        "
+                      />
+                    </template>
                   </div>
 
                   <!-- Detail Value -->
@@ -360,6 +378,7 @@ import { api } from 'src/boot/axios';
 import { useRoundLock } from 'src/composables/useRoundLock';
 import { createIconSpinner } from 'src/composables/useIconSpinner';
 import ConfirmActionDialog from 'src/components/ConfirmActionDialog.vue';
+import { sortSummaryOptions } from 'src/utils/summaryOptionSort';
 import type { InspectionSummaryItem, SummaryTemplate, SummaryTemplateOption } from 'src/models';
 
 const { t } = useI18n();
@@ -373,11 +392,53 @@ const { isLocked, fetchLockState } = useRoundLock(roundId);
 
 const templates = ref<SummaryTemplate[]>([]);
 const selectedOptions = ref<Record<string, number[]>>({});
+const customValues = ref<Record<string, string>>({});
 const detailValues = ref<Record<number, string>>({});
 
 const ANSWER_SAVE_DELAY_MS = 400;
 const NOTE_SAVE_DELAY_MS = 1000;
 const GENERAL_GROUP_KEY = '__general__';
+const CUSTOM_OPTION_SENTINEL = -1;
+const CUSTOM_INPUT_GROUPS = new Set(['ขนาดเมนเบรคเกอร์']);
+const PURE_AMP_NUMBER_RE = /^[\d.,/()\s-]+$/;
+const TRAILING_THAI_AMP_RE = /^([\d.,/()\s-]+)\s*แอมป์$/;
+
+function allowsCustomInput(groupName: string): boolean {
+  return CUSTOM_INPUT_GROUPS.has(groupName.trim());
+}
+
+function formatCustomAmpForSave(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (PURE_AMP_NUMBER_RE.test(trimmed)) {
+    return `${trimmed} แอมป์`;
+  }
+  return trimmed;
+}
+
+function stripAmpUnitForEdit(saved: string): string {
+  const match = TRAILING_THAI_AMP_RE.exec(saved.trim());
+  return match?.[1]?.trim() ?? saved.trim();
+}
+
+function radioOptionsFor(groupName: string, options: SummaryTemplateOption[]) {
+  const base = options.map((o) => ({ label: o.value, value: o.optionId }));
+  if (allowsCustomInput(groupName)) {
+    base.push({ label: t('inspection.report.otherCustomOption'), value: CUSTOM_OPTION_SENTINEL });
+  }
+  return base;
+}
+
+function getCustomValue(templateId: number, groupName: string): string {
+  return customValues.value[`${templateId}-${groupName}`] ?? '';
+}
+
+function setCustomValue(templateId: number, groupName: string, value: string) {
+  const key = `${templateId}-${groupName}`;
+  customValues.value[key] = value;
+  selectedOptions.value[key] = [CUSTOM_OPTION_SENTINEL];
+  scheduleAnswersSave(NOTE_SAVE_DELAY_MS);
+}
 
 // --- Photo evidence ---
 interface PhotoItem {
@@ -551,6 +612,7 @@ async function fetchSummaryItems() {
   const res = await api.get(`/inspection-summary-items/round/${roundId}`);
 
   selectedOptions.value = {};
+  customValues.value = {};
   detailValues.value = {};
   photos.value = {};
 
@@ -568,6 +630,15 @@ async function fetchSummaryItems() {
       });
       return;
     }
+
+    if (item.customValue && item.customGroup) {
+      const key = `${templateId}-${item.customGroup}`;
+      selectedOptions.value[key] = [CUSTOM_OPTION_SENTINEL];
+      customValues.value[key] = stripAmpUnitForEdit(item.customValue);
+      if (item.detailValue) detailValues.value[templateId] = item.detailValue;
+      return;
+    }
+
     if (!opt) return;
 
     if (opt.type === 'checkbox') {
@@ -593,9 +664,10 @@ const groupedTemplates = computed(() => {
   return Object.values(groups);
 });
 
-function groupOptions(options: SummaryTemplateOption[]) {
+function groupOptions(template: SummaryTemplate) {
+  const sorted = sortSummaryOptions(template.options, template.label);
   const groups: Record<string, SummaryTemplateOption[]> = {};
-  options.forEach((opt) => {
+  sorted.forEach((opt) => {
     const g = opt.group || GENERAL_GROUP_KEY;
     if (!groups[g]) groups[g] = [];
     groups[g].push(opt);
@@ -618,11 +690,17 @@ function getSelected(templateId: number, group: string) {
 
 // ครบ = ทุกกลุ่มในหัวข้อถูกติ้ก (radio เลือกแล้ว 1 ตัว, checkbox ติ้กอย่างน้อย 1 ตัวในกลุ่มนั้น)
 function isTemplateAnswered(template: SummaryTemplate) {
-  return Object.entries(groupOptions(template.options)).every(([groupName, options]) =>
-    options[0]?.type === 'checkbox'
-      ? options.some((o) => isSelected(template.templateId, o.optionId))
-      : getSelected(template.templateId, groupName) !== null,
-  );
+  return Object.entries(groupOptions(template)).every(([groupName, options]) => {
+    if (options[0]?.type === 'checkbox') {
+      return options.some((o) => isSelected(template.templateId, o.optionId));
+    }
+    const selected = getSelected(template.templateId, groupName);
+    if (selected === null) return false;
+    if (selected === CUSTOM_OPTION_SENTINEL) {
+      return getCustomValue(template.templateId, groupName).trim().length > 0;
+    }
+    return true;
+  });
 }
 
 const totalOptions = computed(() => templates.value.length);
@@ -640,15 +718,23 @@ function toggleOption(templateId: number, optionId: number) {
 function selectOption(templateId: number, optionId: number, group: string) {
   const key = `${templateId}-${group}`;
   selectedOptions.value[key] = [optionId];
+  // ถ้ากดเลือก "อื่นๆ" แต่ยังไม่พิมพ์ค่า ยังไม่ต้องยิง PUT (รอให้พิมพ์ก่อนค่อย autosave)
+  if (optionId === CUSTOM_OPTION_SENTINEL && !getCustomValue(templateId, group).trim()) {
+    return;
+  }
   scheduleAnswersSave();
 }
 
-// คืนค่า true ถ้า template นี้มีตัวเลือกที่ติ๊กแล้ว (backend ต้องมี optionId จึงจะบันทึกได้)
+// คืนค่า true ถ้า template นี้มีตัวเลือกที่ติ๊กแล้ว (backend ต้องมี optionId หรือ customValue จึงจะบันทึกได้)
 function hasSelectedOptions(templateId: number): boolean {
   const hasCheckbox = (selectedOptions.value[String(templateId)]?.length ?? 0) > 0;
-  const hasRadio = Object.keys(selectedOptions.value).some(
-    (key) => key.startsWith(`${templateId}-`) && (selectedOptions.value[key]?.length ?? 0) > 0,
-  );
+  const hasRadio = Object.entries(selectedOptions.value).some(([key, vals]) => {
+    if (!key.startsWith(`${templateId}-`) || vals.length === 0) return false;
+    if (vals[0] === CUSTOM_OPTION_SENTINEL) {
+      return (customValues.value[key] ?? '').trim().length > 0;
+    }
+    return true;
+  });
   return hasCheckbox || hasRadio;
 }
 
@@ -662,10 +748,15 @@ function hasTemplateAnswers(templateId: number): boolean {
 function clearTemplateAnswers(templateId: number) {
   // ล้าง checkbox key (key = String(templateId))
   delete selectedOptions.value[String(templateId)];
-  // ล้าง radio keys (key pattern: `{templateId}-{group}`)
+  // ล้าง radio keys (key pattern: `{templateId}-{group}`) และ customValues
   for (const key of Object.keys(selectedOptions.value)) {
     if (key.startsWith(`${templateId}-`)) {
       delete selectedOptions.value[key];
+    }
+  }
+  for (const key of Object.keys(customValues.value)) {
+    if (key.startsWith(`${templateId}-`)) {
+      delete customValues.value[key];
     }
   }
   // ล้าง detailValue
@@ -693,19 +784,40 @@ function clearCategory(categoryTemplates: SummaryTemplate[]) {
 
 
 function buildAnswerItems() {
-  return templates.value.flatMap((template) => {
-    const allSelected = [
-      ...(selectedOptions.value[String(template.templateId)] ?? []),
-      ...Object.entries(selectedOptions.value)
-        .filter(([k]) => k.startsWith(`${template.templateId}-`))
-        .flatMap(([, v]) => v),
-    ];
+  type PayloadItem =
+    | { templateId: number; optionId: number; detailValue: string }
+    | { templateId: number; customGroup: string; customValue: string; detailValue: string };
 
-    return allSelected.map((optionId) => ({
-      templateId: template.templateId,
-      optionId,
-      detailValue: detailValues.value[template.templateId] ?? '',
-    }));
+  return templates.value.flatMap((template): PayloadItem[] => {
+    const detailValue = detailValues.value[template.templateId] ?? '';
+    const items: PayloadItem[] = [];
+
+    for (const optionId of selectedOptions.value[String(template.templateId)] ?? []) {
+      items.push({ templateId: template.templateId, optionId, detailValue });
+    }
+
+    const prefix = `${template.templateId}-`;
+    for (const [key, vals] of Object.entries(selectedOptions.value)) {
+      if (!key.startsWith(prefix)) continue;
+      const groupName = key.slice(prefix.length);
+      for (const optionId of vals) {
+        if (optionId === CUSTOM_OPTION_SENTINEL) {
+          const formatted = formatCustomAmpForSave(customValues.value[key] ?? '');
+          if (formatted) {
+            items.push({
+              templateId: template.templateId,
+              customGroup: groupName,
+              customValue: formatted,
+              detailValue,
+            });
+          }
+        } else {
+          items.push({ templateId: template.templateId, optionId, detailValue });
+        }
+      }
+    }
+
+    return items;
   });
 }
 

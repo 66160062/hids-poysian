@@ -109,6 +109,9 @@ export default {
     fixFailedUploads: 'มีรูปที่อัปโหลดไม่สำเร็จ แตะที่รูปเพื่อลองใหม่ หรือลบออก',
     clearCategory: 'ล้างค่าทั้งหมวด',
     clearItem: 'ล้างค่า',
+    otherCustomOption: 'อื่นๆ (ระบุขนาดเอง)',
+    customBreakerPlaceholder: 'ระบุขนาด เช่น 50, 63, 30(100)',
+    ampUnit: 'แอมป์',
   },
   verify: {
     title: 'ตรวจสอบงานซ่อม',

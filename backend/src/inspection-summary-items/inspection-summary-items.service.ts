@@ -16,6 +16,25 @@ import {
 
 export const MAX_PHOTOS_PER_TEMPLATE = 3;
 
+const AMPS_TH_RE = /^([\d.,/()\s-]+)\s*แอมป์$/;
+const THAI_CHAR_RE = /[ก-๙]/;
+const FALLBACK_GROUP_EN: Readonly<Record<string, string>> = {
+  ขนาดเมนเบรคเกอร์: 'Main Breaker Size',
+};
+
+const autoTranslateCustomValue = (value: string): string | null => {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const ampMatch = AMPS_TH_RE.exec(trimmed);
+  if (ampMatch) {
+    return `${ampMatch[1].trim()} Amps`;
+  }
+  if (!THAI_CHAR_RE.test(trimmed)) {
+    return trimmed;
+  }
+  return null;
+};
+
 @Injectable()
 export class InspectionSummaryItemsService {
   constructor(
@@ -206,26 +225,61 @@ export class InspectionSummaryItemsService {
     const round = await this.roundsRepo.findOneByOrFail({ roundId });
 
     const templateIds = [...new Set(items.map((i) => i.templateId))];
-    const optionIds = [...new Set(items.map((i) => i.optionId))];
+    const optionIds = [
+      ...new Set(
+        items
+          .map((i) => i.optionId)
+          .filter((id): id is number => typeof id === 'number'),
+      ),
+    ];
+    const customTemplateIds = [
+      ...new Set(
+        items
+          .filter((i) => i.optionId === undefined && i.customValue?.trim())
+          .map((i) => i.templateId),
+      ),
+    ];
 
-    const [templates, options] = await Promise.all([
+    const [templates, options, customGroupOptions] = await Promise.all([
       templateIds.length
         ? this.templatesRepo.findBy({ templateId: In(templateIds) })
         : Promise.resolve<SummaryTemplate[]>([]),
       optionIds.length
         ? this.optionsRepo.findBy({ optionId: In(optionIds) })
         : Promise.resolve<SummaryTemplateOption[]>([]),
+      customTemplateIds.length && typeof this.optionsRepo.find === 'function'
+        ? this.optionsRepo.find({
+            where: { template: { templateId: In(customTemplateIds) } },
+            relations: ['template'],
+          })
+        : Promise.resolve<SummaryTemplateOption[]>([]),
     ]);
 
     const templateById = new Map(templates.map((t) => [t.templateId, t]));
     const optionById = new Map(options.map((o) => [o.optionId, o]));
+    const groupEnByKey = new Map<string, string>();
+    for (const opt of customGroupOptions) {
+      const grp = opt.group?.trim();
+      const grpEn = opt.groupEn?.trim();
+      if (opt.template && grp && grpEn) {
+        groupEnByKey.set(`${opt.template.templateId}|${grp}`, grpEn);
+      }
+    }
 
     const previous = await this.itemsRepo.find({
       where: { round: { roundId }, photoUrl: IsNull() },
       relations: ['template'],
-      select: { itemId: true, detailValue: true, detailValueEn: true },
+      select: {
+        itemId: true,
+        detailValue: true,
+        detailValueEn: true,
+        customGroup: true,
+        customValue: true,
+        customValueEn: true,
+      },
     });
     const translationByKey = new Map<string, string>();
+    const customTranslationByKey = new Map<string, string>();
     for (const old of previous) {
       if (old.detailValueEn && old.template) {
         translationByKey.set(
@@ -233,29 +287,78 @@ export class InspectionSummaryItemsService {
           old.detailValueEn,
         );
       }
+      if (old.customValueEn && old.customValue && old.template) {
+        customTranslationByKey.set(
+          `${old.template.templateId}|${old.customGroup ?? ''}|${old.customValue}`,
+          old.customValueEn,
+        );
+      }
     }
 
     const rows = items.map((item) => {
       const template = templateById.get(item.templateId);
-      const option = optionById.get(item.optionId);
-      if (!template || !option) {
+      if (!template) {
         throw new BadRequestException(
-          `ไม่พบหัวข้อ ${item.templateId} หรือตัวเลือก ${item.optionId}`,
+          `ไม่พบหัวข้อ ${item.templateId} หรือตัวเลือก ${item.optionId ?? ''}`,
         );
       }
+
       const detailValue = item.detailValue ?? '';
+      const detailValueEn =
+        detailValue.trim() !== ''
+          ? (translationByKey.get(`${template.templateId}|${detailValue}`) ??
+            null)
+          : null;
+
+      if (item.optionId !== undefined) {
+        const option = optionById.get(item.optionId);
+        if (!option) {
+          throw new BadRequestException(
+            `ไม่พบหัวข้อ ${item.templateId} หรือตัวเลือก ${item.optionId}`,
+          );
+        }
+        return {
+          round,
+          template,
+          option,
+          detailValue,
+          detailValueEn,
+          customGroup: null,
+          customGroupEn: null,
+          customValue: null,
+          customValueEn: null,
+        };
+      }
+
+      const customGroup = item.customGroup?.trim() ?? '';
+      const customValue = item.customValue?.trim() ?? '';
+      if (!customGroup || !customValue) {
+        throw new BadRequestException(
+          `ต้องระบุ optionId หรือ customGroup และ customValue สำหรับหัวข้อ ${item.templateId}`,
+        );
+      }
+
+      const customGroupEn =
+        groupEnByKey.get(`${template.templateId}|${customGroup}`) ??
+        FALLBACK_GROUP_EN[customGroup] ??
+        null;
+      const customValueEn =
+        autoTranslateCustomValue(customValue) ??
+        customTranslationByKey.get(
+          `${template.templateId}|${customGroup}|${customValue}`,
+        ) ??
+        null;
+
       return {
         round,
         template,
-        option,
+        option: null,
         detailValue,
-        // ยกคำแปลเดิมมาใช้ต่อถ้าหัวข้อและข้อความเหมือนเดิม — ไม่งั้นทุกครั้งที่กดบันทึกแบบสรุป
-        // (ลบแล้วสร้างใหม่ทั้งรอบ) หมายเหตุทุกอันจะต้องถูกส่งไปแปลซ้ำ
-        detailValueEn:
-          detailValue.trim() !== ''
-            ? (translationByKey.get(`${template.templateId}|${detailValue}`) ??
-              null)
-            : null,
+        detailValueEn,
+        customGroup,
+        customGroupEn,
+        customValue,
+        customValueEn,
       };
     });
 

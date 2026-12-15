@@ -31,22 +31,42 @@ export class SummaryNoteTranslator {
   async translateMissingForRound(roundId: number): Promise<number> {
     const items = await this.itemsRepo.find({
       where: { round: { roundId } },
-      select: ['itemId', 'detailValue', 'detailValueEn'],
+      select: [
+        'itemId',
+        'detailValue',
+        'detailValueEn',
+        'customValue',
+        'customValueEn',
+      ],
       order: { itemId: 'ASC' },
     });
 
     // หมายเหตุเดียวกันถูกเก็บซ้ำลงทุกตัวเลือกที่ติ้กในหัวข้อเดียว — แปลข้อความละครั้งแล้วเขียนลงทุกแถวที่ตรงกัน
-    const pendingByText = new Map<string, number[]>();
+    const pendingDetailByText = new Map<string, number[]>();
+    const pendingCustomByText = new Map<string, number[]>();
     for (const item of items) {
-      if (item.detailValueEn || !needsEnglishTranslation(item.detailValue)) {
-        continue;
+      if (!item.detailValueEn && needsEnglishTranslation(item.detailValue)) {
+        const ids = pendingDetailByText.get(item.detailValue) ?? [];
+        ids.push(item.itemId);
+        pendingDetailByText.set(item.detailValue, ids);
       }
-      const ids = pendingByText.get(item.detailValue) ?? [];
-      ids.push(item.itemId);
-      pendingByText.set(item.detailValue, ids);
+      if (
+        item.customValue &&
+        !item.customValueEn &&
+        needsEnglishTranslation(item.customValue)
+      ) {
+        const ids = pendingCustomByText.get(item.customValue) ?? [];
+        ids.push(item.itemId);
+        pendingCustomByText.set(item.customValue, ids);
+      }
     }
 
-    const texts = [...pendingByText.keys()].slice(0, MAX_BACKFILL_PER_RUN);
+    const texts = [
+      ...new Set([
+        ...pendingDetailByText.keys(),
+        ...pendingCustomByText.keys(),
+      ]),
+    ].slice(0, MAX_BACKFILL_PER_RUN);
     let stored = 0;
     for (let i = 0; i < texts.length; i += BACKFILL_CHUNK_SIZE) {
       const chunk = texts.slice(i, i + BACKFILL_CHUNK_SIZE);
@@ -59,16 +79,32 @@ export class SummaryNoteTranslator {
         const english = results[index];
         if (!english) continue;
         // เขียนเฉพาะเมื่อข้อความต้นฉบับยังเหมือนที่ส่งไปแปล กันคำแปลเก่าทับข้อความที่เพิ่งแก้
-        const result = await this.itemsRepo
-          .createQueryBuilder()
-          .update(InspectionSummaryItem)
-          .set({ detailValueEn: english })
-          .where('item_id IN (:...ids) AND detail_value = :text', {
-            ids: pendingByText.get(text),
-            text,
-          })
-          .execute();
-        stored += result.affected ?? 0;
+        const detailIds = pendingDetailByText.get(text);
+        if (detailIds?.length) {
+          const result = await this.itemsRepo
+            .createQueryBuilder()
+            .update(InspectionSummaryItem)
+            .set({ detailValueEn: english })
+            .where('item_id IN (:...ids) AND detail_value = :text', {
+              ids: detailIds,
+              text,
+            })
+            .execute();
+          stored += result.affected ?? 0;
+        }
+        const customIds = pendingCustomByText.get(text);
+        if (customIds?.length) {
+          const result = await this.itemsRepo
+            .createQueryBuilder()
+            .update(InspectionSummaryItem)
+            .set({ customValueEn: english })
+            .where('item_id IN (:...ids) AND custom_value = :text', {
+              ids: customIds,
+              text,
+            })
+            .execute();
+          stored += result.affected ?? 0;
+        }
       }
 
       if (results.every((r) => r === null)) {

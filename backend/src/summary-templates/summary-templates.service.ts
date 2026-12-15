@@ -25,10 +25,43 @@ const normalizeNullableText = (
   return trimmed.length > 0 ? trimmed : null;
 };
 
+const LEADING_NUMBER_RE = /^\s*(\d+(?:\.\d+)?)/;
+
+const extractLeadingNumber = (
+  value: string | null | undefined,
+): number | null => {
+  const match = LEADING_NUMBER_RE.exec(value ?? '');
+  if (!match) return null;
+  const parsed = Number.parseFloat(match[1]);
+  return Number.isNaN(parsed) ? null : parsed;
+};
+
+const normalizeGroupKey = (group: string | null | undefined): string =>
+  (group ?? '').trim();
+
 const sortTemplateOptions = (template: SummaryTemplate): SummaryTemplate => {
   if (!Array.isArray(template.options)) return template;
 
+  // ล็อกลำดับกลุ่มตาม optionId ที่เล็กที่สุดของแต่ละกลุ่ม เพื่อไม่ให้การเพิ่มตัวเลือกใหม่ทำให้กลุ่มสลับตำแหน่ง
+  const groupMinId = new Map<string, number>();
+  for (const opt of template.options) {
+    const key = normalizeGroupKey(opt.group);
+    const prev = groupMinId.get(key);
+    if (prev === undefined || opt.optionId < prev) {
+      groupMinId.set(key, opt.optionId);
+    }
+  }
+
   template.options.sort((a, b) => {
+    const groupA = normalizeGroupKey(a.group);
+    const groupB = normalizeGroupKey(b.group);
+    if (groupA !== groupB) {
+      return (
+        (groupMinId.get(groupA) ?? Number.MAX_SAFE_INTEGER) -
+        (groupMinId.get(groupB) ?? Number.MAX_SAFE_INTEGER)
+      );
+    }
+
     if (template.label?.trim() === 'ทิศทางของบ้าน') {
       const rankA = HOUSE_DIRECTION_ORDER.get(a.value?.trim() ?? '');
       const rankB = HOUSE_DIRECTION_ORDER.get(b.value?.trim() ?? '');
@@ -36,6 +69,18 @@ const sortTemplateOptions = (template: SummaryTemplate): SummaryTemplate => {
       if (rankA !== undefined) return -1;
       if (rankB !== undefined) return 1;
     }
+
+    // ตัวเลือกในกลุ่มเดียวกันที่ขึ้นต้นด้วยตัวเลข (เช่น 1/2/3 Pole, 50/100/150 แอมป์) ให้เรียงจากน้อยไปมาก
+    const numA = extractLeadingNumber(a.value);
+    const numB = extractLeadingNumber(b.value);
+    if (numA !== null && numB !== null) {
+      if (numA !== numB) return numA - numB;
+      const cmp = (a.value ?? '').localeCompare(b.value ?? '', undefined, {
+        numeric: true,
+      });
+      if (cmp !== 0) return cmp;
+    }
+
     return a.optionId - b.optionId;
   });
 

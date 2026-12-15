@@ -1,6 +1,7 @@
 import { reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { api } from 'src/boot/axios'
+import { sortSummaryOptions } from 'src/utils/summaryOptionSort'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 export interface ReportField {
@@ -40,6 +41,8 @@ interface SummaryItemResponse {
   itemId: number
   detailValue?: string
   photoUrl?: string | null
+  customGroup?: string | null
+  customValue?: string | null
   template: { templateId: number }
   option: { optionId: number; value: string; group?: string; type: string } | null
 }
@@ -83,34 +86,43 @@ export function useReport() {
 
       for (const template of templates) {
         const groups = new Map<string, SummaryOptionResponse[]>()
-        for (const opt of template.options) {
+        for (const opt of sortSummaryOptions(template.options, template.label)) {
           const groupName = opt.group || template.label
           if (!groups.has(groupName)) groups.set(groupName, [])
           groups.get(groupName)!.push(opt)
         }
 
-        // แถวรูปหลักฐานไม่มี option จึงถูกกรองออกตรงนี้
-        const templateItems = items.filter(
+        // แถวรูปหลักฐานไม่มี option และไม่มี customValue จึงถูกกรองออกตรงนี้
+        const templateOptionItems = items.filter(
           (i): i is AnswerItemResponse => i.template.templateId === template.templateId && i.option !== null,
+        )
+        const templateCustomItems = items.filter(
+          (i) => i.template.templateId === template.templateId && !i.photoUrl && !!i.customValue,
         )
         const hasPhoto = items.some(
           (i) => i.template.templateId === template.templateId && !!i.photoUrl,
         )
-        // หัวข้อที่ไม่ได้เลือกตัวเลือกและไม่มีรูป ถือว่ายังไม่ได้กรอก จึงไม่แสดง
-        if (templateItems.length === 0 && !hasPhoto) continue
+        // หัวข้อที่ไม่ได้เลือกตัวเลือก ไม่มีค่าพิมพ์เอง และไม่มีรูป ถือว่ายังไม่ได้กรอก จึงไม่แสดง
+        if (templateOptionItems.length === 0 && templateCustomItems.length === 0 && !hasPhoto) continue
         const showLabel = groups.size > 1
 
         const fields: ReportField[] = []
         for (const [groupName, opts] of groups) {
           const type: 'radio' | 'checkbox' = opts[0]?.type === 'checkbox' ? 'checkbox' : 'radio'
           const selectedOptionIds = new Set(
-            templateItems
+            templateOptionItems
               .filter((i) => (i.option.group || template.label) === groupName)
               .map((i) => i.option.optionId),
           )
           const selectedValues = opts
             .filter((o) => selectedOptionIds.has(o.optionId))
             .map((o) => o.value)
+          const customMatch = templateCustomItems.find(
+            (i) => (i.customGroup || template.label) === groupName,
+          )
+          if (customMatch?.customValue) {
+            selectedValues.push(customMatch.customValue)
+          }
 
           fields.push({
             ...(showLabel ? { label: groupName } : {}),
@@ -124,7 +136,7 @@ export function useReport() {
           })
         }
 
-        const note = templateItems.find((i) => i.detailValue)?.detailValue
+        const note = [...templateOptionItems, ...templateCustomItems].find((i) => i.detailValue)?.detailValue
         if (note) {
           fields.push({ label: t('stores.customerReport.note'), type: 'textarea', value: note })
         }

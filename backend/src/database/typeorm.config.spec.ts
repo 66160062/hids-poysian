@@ -2,6 +2,7 @@ import { SnakeNamingStrategy } from 'typeorm-naming-strategies';
 import { buildTypeOrmOptions, ENTITIES, MIGRATIONS } from './typeorm.config';
 import { AddFeedbackBatch202612Schema1764576000000 } from './migrations/1764576000000-AddFeedbackBatch202612Schema';
 import { AddForeignKeyIndexes1764576001000 } from './migrations/1764576001000-AddForeignKeyIndexes';
+import { AddSummaryItemCustomValue1764576002000 } from './migrations/1764576002000-AddSummaryItemCustomValue';
 
 const makeEnvGetter =
   (env: Record<string, string | undefined>) =>
@@ -141,11 +142,13 @@ describe('buildTypeOrmOptions', () => {
       expect.arrayContaining([
         AddFeedbackBatch202612Schema1764576000000,
         AddForeignKeyIndexes1764576001000,
+        AddSummaryItemCustomValue1764576002000,
       ]),
     );
     expect(MIGRATIONS).toEqual([
       AddFeedbackBatch202612Schema1764576000000,
       AddForeignKeyIndexes1764576001000,
+      AddSummaryItemCustomValue1764576002000,
     ]);
   });
 });

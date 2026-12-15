@@ -157,12 +157,16 @@ export interface SummaryTemplate {
 export interface InspectionSummaryItem {
   itemId: number;
   template: SummaryTemplate;
-  option: SummaryTemplateOption | null; // null = แถวรูปหลักฐาน (ดู photoUrl)
+  option: SummaryTemplateOption | null; // null = แถวรูปหลักฐาน หรือคำตอบที่ผู้ตรวจพิมพ์ระบุเอง
   refItemId?: number | null;
   refItem?: Pick<InspectionSummaryItem, 'itemId'> | null;
   detailValue?: string;
   detailValueEn?: string | null;
   photoUrl?: string | null;
+  customGroup?: string | null;
+  customGroupEn?: string | null;
+  customValue?: string | null;
+  customValueEn?: string | null;
 }
 
 export interface DefectCategory {

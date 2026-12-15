@@ -683,8 +683,8 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
         item.template?.category ?? '',
         item.template?.label ?? '',
         item.option?.optionId ?? null,
-        item.option?.group ?? '',
-        item.option?.value ?? '',
+        item.option?.group ?? item.customGroup ?? '',
+        item.option?.value ?? item.customValue ?? '',
         item.detailValue ?? '',
         item.photoUrl ?? '',
       ]),
@@ -728,8 +728,8 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
       summaryItems.map((item) => [
         item.template?.categoryEn ?? '',
         item.template?.labelEn ?? '',
-        item.option?.groupEn ?? '',
-        item.option?.valueEn ?? '',
+        item.option?.groupEn ?? item.customGroupEn ?? '',
+        item.option?.valueEn ?? item.customValueEn ?? '',
         item.detailValueEn ?? '',
       ]),
     ]);

@@ -156,7 +156,12 @@ export class InspectionRoundsService {
               option: item.option,
               refItem: item.refItem,
               detailValue: item.detailValue,
+              detailValueEn: item.detailValueEn,
               photoUrl: item.photoUrl,
+              customGroup: item.customGroup ?? null,
+              customGroupEn: item.customGroupEn ?? null,
+              customValue: item.customValue ?? null,
+              customValueEn: item.customValueEn ?? null,
             }),
           );
           await queryRunner.manager.save(clonedItems);
@@ -260,7 +265,12 @@ export class InspectionRoundsService {
                   option: item.option,
                   refItem: item.refItem,
                   detailValue: item.detailValue,
+                  detailValueEn: item.detailValueEn,
                   photoUrl: item.photoUrl,
+                  customGroup: item.customGroup ?? null,
+                  customGroupEn: item.customGroupEn ?? null,
+                  customValue: item.customValue ?? null,
+                  customValueEn: item.customValueEn ?? null,
                 }),
               );
               await this.dataSource.manager.save(clonedItems);
