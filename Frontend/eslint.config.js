@@ -64,11 +64,28 @@ export default defineConfigWithVueTs(
 
     // add your custom rules here
     rules: {
+      // vue-i18n runs with legacy: false, so i18n.global.locale is a Ref at runtime although it is
+      // typed as a string. Passing it where a string is expected broke the defect lists (2bb2ed9).
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            "MemberExpression[property.name='locale'][object.type='MemberExpression'][object.property.name='global'][object.object.name='i18n']",
+          message:
+            'i18n.global.locale is a Ref (legacy: false). Use currentLocale() from src/composables/useLocalizedField.ts, or locale.value from useI18n().',
+        },
+      ],
       'prefer-promise-reject-errors': 'off',
 
       // allow debugger during development only
       'no-debugger': process.env.NODE_ENV === 'production' ? 'error' : 'off',
     },
+  },
+
+  {
+    // the one place allowed to unwrap i18n.global.locale
+    files: ['src/composables/useLocalizedField.ts'],
+    rules: { 'no-restricted-syntax': 'off' },
   },
 
   {
