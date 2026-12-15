@@ -142,15 +142,19 @@ export class UsersService {
 
   // password เป็น select: false บน entity จึงต้องขอแยกเฉพาะตอนตรวจรหัสผ่าน (login)
   async findByEmailWithPassword(email: string) {
-    return this.usersRepository
-      .createQueryBuilder('user')
-      .addSelect('user.password')
-      .leftJoinAndSelect('user.team', 'team')
-      .leftJoinAndSelect('team.branch', 'teamBranch')
-      .leftJoinAndSelect('user.branch', 'branch')
-      // อีเมลที่บันทึกไว้เดิมอาจมีตัวใหญ่/ช่องว่างปน — เทียบแบบไม่สนตัวพิมพ์ (ผู้เรียกส่งค่าที่ trim+lowercase มาแล้ว)
-      .where('LOWER(TRIM(user.email)) = :email', { email: email.trim().toLowerCase() })
-      .getOne();
+    return (
+      this.usersRepository
+        .createQueryBuilder('user')
+        .addSelect('user.password')
+        .leftJoinAndSelect('user.team', 'team')
+        .leftJoinAndSelect('team.branch', 'teamBranch')
+        .leftJoinAndSelect('user.branch', 'branch')
+        // อีเมลที่บันทึกไว้เดิมอาจมีตัวใหญ่/ช่องว่างปน — เทียบแบบไม่สนตัวพิมพ์ (ผู้เรียกส่งค่าที่ trim+lowercase มาแล้ว)
+        .where('LOWER(TRIM(user.email)) = :email', {
+          email: email.trim().toLowerCase(),
+        })
+        .getOne()
+    );
   }
 
   async update(id: number, updateUserDto: UpdateUserDto) {

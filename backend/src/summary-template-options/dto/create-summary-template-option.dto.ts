@@ -1,5 +1,11 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsNumber, IsOptional, IsString } from 'class-validator';
+import {
+  IsIn,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsString,
+} from 'class-validator';
 
 export class CreateSummaryTemplateOptionDto {
   @ApiProperty({ example: 1 })
@@ -8,6 +14,7 @@ export class CreateSummaryTemplateOptionDto {
 
   @ApiProperty({ example: 'ผนังก่ออิฐฉาบปูน' })
   @IsString()
+  @IsNotEmpty()
   value!: string;
 
   @ApiProperty({ example: 'รูปแบบโครงสร้าง', required: false })
@@ -17,8 +24,8 @@ export class CreateSummaryTemplateOptionDto {
 
   @ApiProperty({ example: 'checkbox', required: false })
   @IsOptional()
-  @IsString()
-  type?: string;
+  @IsIn(['radio', 'checkbox'])
+  type?: 'radio' | 'checkbox';
 
   @ApiProperty({ example: 'Brick wall with plaster', required: false })
   @IsOptional()

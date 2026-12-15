@@ -306,7 +306,9 @@ describe('HousePlansService', () => {
           section: 'EXTENSION',
           sectionLabel: ' หลังบ้าน ',
         }),
-      ).rejects.toThrow(new ConflictException('ชั้นนี้มีส่วนต่อเติมชื่อนี้แล้ว'));
+      ).rejects.toThrow(
+        new ConflictException('ชั้นนี้มีส่วนต่อเติมชื่อนี้แล้ว'),
+      );
       expect(storageService.uploadImage).not.toHaveBeenCalled();
     });
 

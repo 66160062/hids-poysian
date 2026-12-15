@@ -85,3 +85,53 @@ export interface UpdateFloorDto {
   floorOrder?: number;
 }
 
+export interface SummaryTemplateOptionMaster {
+  optionId: number;
+  value: string;
+  valueEn?: string | null;
+  group?: string | null;
+  groupEn?: string | null;
+  type: string;
+}
+
+export interface SummaryTemplateMaster {
+  templateId: number;
+  category: string;
+  categoryEn?: string | null;
+  label: string;
+  labelEn?: string | null;
+  options: SummaryTemplateOptionMaster[];
+}
+
+export interface CreateSummaryTemplateDto {
+  category: string;
+  categoryEn?: string;
+  label: string;
+  labelEn?: string;
+}
+
+export interface UpdateSummaryTemplateDto {
+  category?: string;
+  categoryEn?: string;
+  label?: string;
+  labelEn?: string;
+}
+
+export interface CreateSummaryTemplateOptionDto {
+  templateId: number;
+  value: string;
+  valueEn?: string;
+  group?: string;
+  groupEn?: string;
+  type?: 'radio' | 'checkbox';
+}
+
+export interface UpdateSummaryTemplateOptionDto {
+  templateId?: number;
+  value?: string;
+  valueEn?: string;
+  group?: string;
+  groupEn?: string;
+  type?: 'radio' | 'checkbox';
+}
+

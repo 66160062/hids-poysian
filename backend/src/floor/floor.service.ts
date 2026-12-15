@@ -18,13 +18,13 @@ export const STANDARD_FLOORS: ReadonlyArray<{
   labelEn: string;
   floorOrder: number;
 }> = [
-    ...Array.from({ length: 10 }, (_, i) => ({
-      label: `ชั้น ${i + 1}`,
-      labelEn: `Floor ${i + 1}`,
-      floorOrder: (i + 1) * 10,
-    })),
-    { label: 'ชั้นลอย', labelEn: 'Mezzanine', floorOrder: 110 },
-  ];
+  ...Array.from({ length: 10 }, (_, i) => ({
+    label: `ชั้น ${i + 1}`,
+    labelEn: `Floor ${i + 1}`,
+    floorOrder: (i + 1) * 10,
+  })),
+  { label: 'ชั้นลอย', labelEn: 'Mezzanine', floorOrder: 110 },
+];
 
 @Injectable()
 export class FloorService implements OnModuleInit {
@@ -33,7 +33,7 @@ export class FloorService implements OnModuleInit {
   constructor(
     @InjectRepository(Floor)
     private readonly floorRepo: Repository<Floor>,
-  ) { }
+  ) {}
 
   async onModuleInit() {
     try {
@@ -81,7 +81,10 @@ export class FloorService implements OnModuleInit {
   // ชั้นมาตรฐานเรียงตาม floor_order ส่วนชั้นที่ผู้ตรวจพิมพ์เอง (floor_order ว่าง) ต่อท้ายตามลำดับที่สร้าง
   findAll() {
     return this.floorRepo.find({
-      order: { floorOrder: { direction: 'ASC', nulls: 'LAST' }, floorId: 'ASC' },
+      order: {
+        floorOrder: { direction: 'ASC', nulls: 'LAST' },
+        floorId: 'ASC',
+      },
     });
   }
 

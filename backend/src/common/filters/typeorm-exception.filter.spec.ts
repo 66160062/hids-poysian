@@ -27,7 +27,10 @@ describe('TypeOrmExceptionFilter', () => {
     filter.catch(new EntityNotFoundError('Customer', { customerId: 9 }), host);
     expect(status).toHaveBeenCalledWith(404);
     expect(json).toHaveBeenCalledWith(
-      expect.objectContaining({ statusCode: 404, message: 'ไม่พบข้อมูลที่ต้องการ' }),
+      expect.objectContaining({
+        statusCode: 404,
+        message: 'ไม่พบข้อมูลที่ต้องการ',
+      }),
     );
   });
 
@@ -61,12 +64,17 @@ describe('TypeOrmExceptionFilter', () => {
   it('maps FK violation on delete ("still referenced") to 409', () => {
     const { host, status, json } = makeHost();
     filter.catch(
-      pgError('23503', 'Key (room_id)=(3) is still referenced from table "defect".'),
+      pgError(
+        '23503',
+        'Key (room_id)=(3) is still referenced from table "defect".',
+      ),
       host,
     );
     expect(status).toHaveBeenCalledWith(409);
     expect(json).toHaveBeenCalledWith(
-      expect.objectContaining({ message: 'ลบไม่ได้ เพราะข้อมูลนี้ถูกใช้งานอยู่' }),
+      expect.objectContaining({
+        message: 'ลบไม่ได้ เพราะข้อมูลนี้ถูกใช้งานอยู่',
+      }),
     );
   });
 

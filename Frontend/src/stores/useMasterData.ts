@@ -17,6 +17,12 @@ import type {
   Floor,
   CreateFloorDto,
   UpdateFloorDto,
+  SummaryTemplateMaster,
+  CreateSummaryTemplateDto,
+  UpdateSummaryTemplateDto,
+  SummaryTemplateOptionMaster,
+  CreateSummaryTemplateOptionDto,
+  UpdateSummaryTemplateOptionDto,
 } from 'src/types/master-data';
 
 export const useMasterDataStore = defineStore('masterData', () => {
@@ -26,6 +32,7 @@ export const useMasterDataStore = defineStore('masterData', () => {
   const defectCategories = ref<DefectCategory[]>([]);
   const defectSubCategories = ref<DefectSubCategory[]>([]);
   const floors = ref<Floor[]>([]);
+  const summaryTemplates = ref<SummaryTemplateMaster[]>([]);
   const loading = ref(false);
 
   // --- Rooms CRUD ---
@@ -190,6 +197,53 @@ export const useMasterDataStore = defineStore('masterData', () => {
     await fetchFloors();
   };
 
+  // --- Summary Templates & Options CRUD ---
+  const fetchSummaryTemplates = async () => {
+    try {
+      const res = await api.get<SummaryTemplateMaster[]>('/summary-templates');
+      summaryTemplates.value = Array.isArray(res.data) ? res.data : [];
+    } catch (err) {
+      console.error('Failed to fetch summary templates:', err);
+    }
+  };
+
+  const createSummaryTemplate = async (dto: CreateSummaryTemplateDto) => {
+    const res = await api.post<SummaryTemplateMaster>('/summary-templates', dto);
+    await fetchSummaryTemplates();
+    return res.data;
+  };
+
+  const updateSummaryTemplate = async (id: number, dto: UpdateSummaryTemplateDto) => {
+    const res = await api.patch<SummaryTemplateMaster>(`/summary-templates/${id}`, dto);
+    await fetchSummaryTemplates();
+    return res.data;
+  };
+
+  const deleteSummaryTemplate = async (id: number) => {
+    await api.delete(`/summary-templates/${id}`);
+    await fetchSummaryTemplates();
+  };
+
+  const createSummaryTemplateOption = async (dto: CreateSummaryTemplateOptionDto) => {
+    const res = await api.post<SummaryTemplateOptionMaster>('/summary-template-options', dto);
+    await fetchSummaryTemplates();
+    return res.data;
+  };
+
+  const updateSummaryTemplateOption = async (id: number, dto: UpdateSummaryTemplateOptionDto) => {
+    const res = await api.patch<SummaryTemplateOptionMaster>(
+      `/summary-template-options/${id}`,
+      dto,
+    );
+    await fetchSummaryTemplates();
+    return res.data;
+  };
+
+  const deleteSummaryTemplateOption = async (id: number) => {
+    await api.delete(`/summary-template-options/${id}`);
+    await fetchSummaryTemplates();
+  };
+
   // Helper to fetch all master data at once
   const fetchAll = async () => {
     loading.value = true;
@@ -200,6 +254,7 @@ export const useMasterDataStore = defineStore('masterData', () => {
         fetchDefectCategories(),
         fetchDefectSubCategories(),
         fetchFloors(),
+        fetchSummaryTemplates(),
       ]);
     } finally {
       loading.value = false;
@@ -212,6 +267,7 @@ export const useMasterDataStore = defineStore('masterData', () => {
     defectCategories,
     defectSubCategories,
     floors,
+    summaryTemplates,
     loading,
 
     fetchRooms,
@@ -238,6 +294,14 @@ export const useMasterDataStore = defineStore('masterData', () => {
     createFloor,
     updateFloor,
     deleteFloor,
+
+    fetchSummaryTemplates,
+    createSummaryTemplate,
+    updateSummaryTemplate,
+    deleteSummaryTemplate,
+    createSummaryTemplateOption,
+    updateSummaryTemplateOption,
+    deleteSummaryTemplateOption,
 
     fetchAll,
   };

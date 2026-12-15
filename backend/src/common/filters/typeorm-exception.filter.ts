@@ -27,25 +27,46 @@ const BAD_INPUT_CODES = new Set([
 ]);
 
 function mapQueryFailed(err: QueryFailedError): Mapped | null {
-  const driver = (err as unknown as { driverError?: PgDriverError }).driverError;
+  const driver = (err as unknown as { driverError?: PgDriverError })
+    .driverError;
   const code = driver?.code;
   if (!code) return null;
 
   if (code === '22001') {
-    return { status: HttpStatus.BAD_REQUEST, message: 'ข้อมูลบางช่องยาวเกินกำหนด', error: 'Bad Request' };
+    return {
+      status: HttpStatus.BAD_REQUEST,
+      message: 'ข้อมูลบางช่องยาวเกินกำหนด',
+      error: 'Bad Request',
+    };
   }
   if (BAD_INPUT_CODES.has(code)) {
-    return { status: HttpStatus.BAD_REQUEST, message: 'ข้อมูลไม่ถูกต้อง', error: 'Bad Request' };
+    return {
+      status: HttpStatus.BAD_REQUEST,
+      message: 'ข้อมูลไม่ถูกต้อง',
+      error: 'Bad Request',
+    };
   }
   if (code === '23505') {
-    return { status: HttpStatus.CONFLICT, message: 'ข้อมูลนี้มีอยู่ในระบบแล้ว', error: 'Conflict' };
+    return {
+      status: HttpStatus.CONFLICT,
+      message: 'ข้อมูลนี้มีอยู่ในระบบแล้ว',
+      error: 'Conflict',
+    };
   }
   if (code === '23503') {
     // ลบของที่ยังถูกอ้างถึง = ขัดกับสถานะปัจจุบัน (409); บันทึกโดยอ้างถึงของที่ไม่มี = input ผิด (400)
     const stillReferenced = (driver?.detail ?? '').includes('still referenced');
     return stillReferenced
-      ? { status: HttpStatus.CONFLICT, message: 'ลบไม่ได้ เพราะข้อมูลนี้ถูกใช้งานอยู่', error: 'Conflict' }
-      : { status: HttpStatus.BAD_REQUEST, message: 'อ้างอิงข้อมูลที่ไม่มีอยู่ในระบบ', error: 'Bad Request' };
+      ? {
+          status: HttpStatus.CONFLICT,
+          message: 'ลบไม่ได้ เพราะข้อมูลนี้ถูกใช้งานอยู่',
+          error: 'Conflict',
+        }
+      : {
+          status: HttpStatus.BAD_REQUEST,
+          message: 'อ้างอิงข้อมูลที่ไม่มีอยู่ในระบบ',
+          error: 'Bad Request',
+        };
   }
   return null;
 }
@@ -54,14 +75,23 @@ function mapQueryFailed(err: QueryFailedError): Mapped | null {
 export class TypeOrmExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(TypeOrmExceptionFilter.name);
 
-  catch(exception: EntityNotFoundError | QueryFailedError, host: ArgumentsHost): void {
+  catch(
+    exception: EntityNotFoundError | QueryFailedError,
+    host: ArgumentsHost,
+  ): void {
     const http = host.switchToHttp();
-    const res = http.getResponse<{ status: (code: number) => { json: (body: unknown) => void } }>();
+    const res = http.getResponse<{
+      status: (code: number) => { json: (body: unknown) => void };
+    }>();
     const req = http.getRequest<{ method?: string; url?: string }>();
 
     let mapped: Mapped | null =
       exception instanceof EntityNotFoundError
-        ? { status: HttpStatus.NOT_FOUND, message: 'ไม่พบข้อมูลที่ต้องการ', error: 'Not Found' }
+        ? {
+            status: HttpStatus.NOT_FOUND,
+            message: 'ไม่พบข้อมูลที่ต้องการ',
+            error: 'Not Found',
+          }
         : mapQueryFailed(exception);
 
     if (!mapped) {
