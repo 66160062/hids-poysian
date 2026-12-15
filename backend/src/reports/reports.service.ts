@@ -680,7 +680,11 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
       summaryItems.map((item) => [
         item.itemId,
         item.template?.templateId ?? null,
+        item.template?.category ?? '',
+        item.template?.label ?? '',
         item.option?.optionId ?? null,
+        item.option?.group ?? '',
+        item.option?.value ?? '',
         item.detailValue ?? '',
         item.photoUrl ?? '',
       ]),
@@ -721,7 +725,13 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
     // คำแปลถูกเขียนโดยไม่เลื่อน updatedAt จึงต้องนับเข้า hash ของ PDF อังกฤษเอง
     const translationPart = JSON.stringify([
       defects.map((d) => [d.descriptionEn ?? '', d.contractorNoteEn ?? '']),
-      summaryItems.map((item) => item.detailValueEn ?? ''),
+      summaryItems.map((item) => [
+        item.template?.categoryEn ?? '',
+        item.template?.labelEn ?? '',
+        item.option?.groupEn ?? '',
+        item.option?.valueEn ?? '',
+        item.detailValueEn ?? '',
+      ]),
     ]);
     const en = createHash('sha256')
       .update(`${base}##${translationPart}`)

@@ -50,33 +50,88 @@ describe('SummaryTemplateOptionsService', () => {
     expect(service).toBeDefined();
   });
 
-  it('attaches the parent template before saving a new option', async () => {
+  it('attaches the parent template and persists all option fields when creating', async () => {
     templatesRepo.findOneByOrFail.mockResolvedValue({ templateId: 2 });
-    optionsRepo.create.mockImplementation((value) => value);
-    optionsRepo.save.mockImplementation((value) => value);
+    optionsRepo.create.mockImplementation((value: unknown) => value);
+    optionsRepo.save.mockImplementation((value: unknown) => value);
 
     const result = await service.create({
       templateId: 2,
-      value: 'ดี',
+      value: '  ตะวันออกเฉียงใต้  ',
+      valueEn: ' Southeast ',
+      group: ' ทิศทาง ',
+      groupEn: ' Direction ',
+      type: 'radio',
     });
 
     expect(templatesRepo.findOneByOrFail).toHaveBeenCalledWith({
       templateId: 2,
     });
-    expect(result).toMatchObject({ value: 'ดี', template: { templateId: 2 } });
+    expect(result).toMatchObject({
+      value: 'ตะวันออกเฉียงใต้',
+      valueEn: 'Southeast',
+      group: 'ทิศทาง',
+      groupEn: 'Direction',
+      type: 'radio',
+      template: { templateId: 2 },
+    });
   });
 
-  it('merges the dto onto the loaded option before saving', async () => {
-    optionsRepo.findOneByOrFail.mockResolvedValue({
+  it('defaults type to radio and normalizes blank optional fields to null', async () => {
+    templatesRepo.findOneByOrFail.mockResolvedValue({ templateId: 2 });
+    optionsRepo.create.mockImplementation((value: unknown) => value);
+    optionsRepo.save.mockImplementation((value: unknown) => value);
+
+    const result = await service.create({
+      templateId: 2,
+      value: 'ดี',
+      valueEn: '   ',
+      group: '',
+    });
+
+    expect(result).toMatchObject({
+      value: 'ดี',
+      valueEn: null,
+      group: null,
+      groupEn: null,
+      type: 'radio',
+      template: { templateId: 2 },
+    });
+  });
+
+  it('updates option fields and syncs sibling options in the same group when type or groupEn changes', async () => {
+    const execute = jest.fn().mockResolvedValue({ affected: 1 });
+    const qb = {
+      update: jest.fn().mockReturnThis(),
+      set: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      execute,
+    };
+    (optionsRepo as Record<string, unknown>).createQueryBuilder = jest
+      .fn()
+      .mockReturnValue(qb);
+
+    optionsRepo.findOneOrFail.mockResolvedValue({
       optionId: 9,
       value: 'ดี',
+      group: 'รายละเอียด',
+      groupEn: 'Details',
+      type: 'radio',
+      template: { templateId: 2 },
     });
-    optionsRepo.save.mockImplementation((value) => value);
+    optionsRepo.save.mockImplementation((value: unknown) => value);
 
-    await expect(service.update(9, { value: 'แย่' })).resolves.toMatchObject({
+    await expect(
+      service.update(9, { value: 'แย่', type: 'checkbox' }),
+    ).resolves.toMatchObject({
       optionId: 9,
       value: 'แย่',
+      type: 'checkbox',
     });
+
+    expect(qb.set).toHaveBeenCalledWith({ type: 'checkbox' });
+    expect(execute).toHaveBeenCalledTimes(1);
   });
 
   it('hard-removes an option once loaded', async () => {

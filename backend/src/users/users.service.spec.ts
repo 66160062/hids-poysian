@@ -51,15 +51,15 @@ describe('UsersService', () => {
       where: jest.fn().mockReturnThis(),
       getOne: jest.fn().mockResolvedValue(null),
     };
-    (usersRepo as unknown as { createQueryBuilder: jest.Mock }).createQueryBuilder =
-      jest.fn().mockReturnValue(qb);
+    (
+      usersRepo as unknown as { createQueryBuilder: jest.Mock }
+    ).createQueryBuilder = jest.fn().mockReturnValue(qb);
 
     await service.findByEmailWithPassword('admin@example.com');
 
-    expect(qb.where).toHaveBeenCalledWith(
-      'LOWER(TRIM(user.email)) = :email',
-      { email: 'admin@example.com' },
-    );
+    expect(qb.where).toHaveBeenCalledWith('LOWER(TRIM(user.email)) = :email', {
+      email: 'admin@example.com',
+    });
   });
 
   it('hashes the password before creating a user', async () => {

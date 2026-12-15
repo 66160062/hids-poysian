@@ -91,10 +91,10 @@ describe('InspectionJobsService', () => {
 
       expect(result.contractorProgress).toBe(0);
       expect(result.isReadyForRound2).toBe(true);
-      expect(dataSource.query).toHaveBeenCalledWith(expect.any(String), [
-        10,
-        101,
-      ]);
+      expect(dataSource.query).toHaveBeenCalledWith(
+        expect.any(String),
+        [10, 101],
+      );
     });
 
     it('returns isReadyForRound2=false when latest round is not APPROVED even if contractorProgress >= 50%', async () => {
@@ -145,10 +145,10 @@ describe('InspectionJobsService', () => {
 
       expect(result.contractorProgress).toBe(50);
       expect(result.isReadyForRound2).toBe(false);
-      expect(dataSource.query).toHaveBeenCalledWith(expect.any(String), [
-        10,
-        102,
-      ]);
+      expect(dataSource.query).toHaveBeenCalledWith(
+        expect.any(String),
+        [10, 102],
+      );
     });
 
     it('computes isReadyForRound2 consistently in findAll without contractor progress', async () => {

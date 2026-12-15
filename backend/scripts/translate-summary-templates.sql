@@ -76,6 +76,8 @@ FROM (VALUES
   ('ตะวันตก', 'West'),
   ('ตะวันตกเฉียงใต้', 'Southwest'),
   ('ตะวันออกเฉียงเหนือ', 'Northeast'),
+  ('ตะวันออกเฉียงใต้', 'Southeast'),
+  ('ตะวันตกเฉียงเหนือ', 'Northwest'),
   ('ผนังก่ออิฐฉาบปูน', 'Brick Wall with Plaster'),
   ('ผนังเบา', 'Lightweight Wall'),
   ('ไม่พบปัญหาทางด้านโครงสร้าง', 'No Structural Issues Found'),

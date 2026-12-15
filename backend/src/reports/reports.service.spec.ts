@@ -14,7 +14,9 @@ import puppeteer from 'puppeteer';
 import { createHash } from 'crypto';
 
 // สูตรเดียวกับ computeDataHash ตอนไม่มีทั้ง defect และแบบสรุปการตรวจ
-const EMPTY_DATA_HASH = createHash('sha256').update('##[]##null##null').digest('hex');
+const EMPTY_DATA_HASH = createHash('sha256')
+  .update('##[]##null##null')
+  .digest('hex');
 
 // อ้างตัว mock ไว้ครั้งเดียว แทนการแตะ puppeteer.launch ตรงๆ ทุกจุด (ติด unbound-method)
 // puppeteer ถูก mock ทั้งโมดูล (Backend/__mocks__/puppeteer.js) launch จึงเป็น jest.fn ธรรมดา

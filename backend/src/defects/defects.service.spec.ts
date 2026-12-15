@@ -112,15 +112,24 @@ describe('DefectsService', () => {
     };
 
     beforeEach(() => {
-      repoMock.findOneByOrFail.mockResolvedValue({ roundId: 7, status: 'DRAFT' });
+      repoMock.findOneByOrFail.mockResolvedValue({
+        roundId: 7,
+        status: 'DRAFT',
+      });
       repoMock.findBy.mockResolvedValue([]);
       roomsRepo.findOneByOrFail.mockResolvedValue({ roomId: 3 });
       defectsRepo.create.mockImplementation((value) => value);
-      defectsRepo.save.mockImplementation((value) => ({ ...value, defectId: 50 }));
+      defectsRepo.save.mockImplementation((value) => ({
+        ...value,
+        defectId: 50,
+      }));
     });
 
     it('reuses an existing floor whose name matches, ignoring case and extra spaces', async () => {
-      await service.create({ ...baseDto, customFloorLabel: '  ชั้นดาดฟ้า ' } as never);
+      await service.create({
+        ...baseDto,
+        customFloorLabel: '  ชั้นดาดฟ้า ',
+      });
 
       expect(floorsRepo.save).not.toHaveBeenCalled();
       expect(defectsRepo.save).toHaveBeenCalledWith(
@@ -129,7 +138,10 @@ describe('DefectsService', () => {
     });
 
     it('creates a new floor row for a new name and saves the defect against it', async () => {
-      await service.create({ ...baseDto, customFloorLabel: 'ชั้นใต้หลังคา' } as never);
+      await service.create({
+        ...baseDto,
+        customFloorLabel: 'ชั้นใต้หลังคา',
+      });
 
       expect(floorsRepo.save).toHaveBeenCalledWith(
         expect.objectContaining({ label: 'ชั้นใต้หลังคา', labelEn: null }),
@@ -140,7 +152,10 @@ describe('DefectsService', () => {
     });
 
     it('checks duplicates against the resolved floor, not the "other" row', async () => {
-      await service.create({ ...baseDto, customFloorLabel: 'ชั้นดาดฟ้า' } as never);
+      await service.create({
+        ...baseDto,
+        customFloorLabel: 'ชั้นดาดฟ้า',
+      });
 
       expect(defectsRepo.find).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -150,19 +165,22 @@ describe('DefectsService', () => {
     });
 
     it('leaves the floor table alone when no custom name is given', async () => {
-      await service.create(baseDto as never);
+      await service.create(baseDto);
 
       expect(floorsRepo.find).not.toHaveBeenCalled();
       expect(floorsRepo.save).not.toHaveBeenCalled();
     });
 
     it('does not create a floor or upload when the round is locked', async () => {
-      repoMock.findOneByOrFail.mockResolvedValue({ roundId: 7, status: 'SUBMITTED' });
+      repoMock.findOneByOrFail.mockResolvedValue({
+        roundId: 7,
+        status: 'SUBMITTED',
+      });
       const uploadImage = jest.fn();
 
       await expect(
         service.create(
-          { ...baseDto, customFloorLabel: 'ชั้นใต้หลังคา' } as never,
+          { ...baseDto, customFloorLabel: 'ชั้นใต้หลังคา' },
           undefined,
           uploadImage,
         ),

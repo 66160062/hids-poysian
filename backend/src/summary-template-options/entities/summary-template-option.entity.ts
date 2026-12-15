@@ -19,8 +19,8 @@ export class SummaryTemplateOption {
   @Column({ length: 255 })
   value!: string;
 
-  @Column({ length: 255, nullable: true })
-  group!: string; // เช่น "รูปแบบโครงสร้าง", "รายละเอียด"
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  group!: string | null; // เช่น "รูปแบบโครงสร้าง", "รายละเอียด"
 
   @Column({ length: 50, default: 'radio' })
   type!: string; // 'radio' หรือ 'checkbox'
