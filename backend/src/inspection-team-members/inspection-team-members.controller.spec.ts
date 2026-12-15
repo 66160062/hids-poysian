@@ -5,7 +5,6 @@ import { AuthGuard } from 'src/auth/auth.guard';
 import { AdminGuard } from 'src/auth/admin.guard';
 import { InspectionTeamMembersController } from './inspection-team-members.controller';
 import { InspectionTeamMembersService } from './inspection-team-members.service';
-import { JwtService } from '@nestjs/jwt';
 import { jwtServiceMock } from 'src/auth/testing/jwt-service.mock';
 import request from 'supertest';
 

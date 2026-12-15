@@ -6,7 +6,6 @@ import { AdminGuard } from 'src/auth/admin.guard';
 import { RepairRecordsController } from './repair-records.controller';
 import { RepairRecordsService } from './repair-records.service';
 import { StorageService } from 'src/storage/storage.service';
-import { JwtService } from '@nestjs/jwt';
 import { jwtServiceMock } from 'src/auth/testing/jwt-service.mock';
 import request from 'supertest';
 
