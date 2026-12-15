@@ -5,6 +5,7 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  MaxLength,
   ValidateNested,
 } from 'class-validator';
 
@@ -13,9 +14,22 @@ export class RoundSummaryItemDto {
   @IsNumber()
   templateId!: number;
 
-  @ApiProperty({ example: 1 })
+  @ApiProperty({ example: 1, required: false })
+  @IsOptional()
   @IsNumber()
-  optionId!: number;
+  optionId?: number;
+
+  @ApiProperty({ example: 'ขนาดเมนเบรคเกอร์', required: false })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  customGroup?: string;
+
+  @ApiProperty({ example: '63 แอมป์', required: false })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  customValue?: string;
 
   @ApiProperty({ example: 'หมายเหตุเพิ่มเติม', required: false })
   @IsOptional()

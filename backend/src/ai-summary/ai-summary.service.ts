@@ -64,10 +64,10 @@ export class AiSummaryService {
       summaryItems: summaryItems.map((item) => ({
         category: item.template?.category ?? '',
         label: item.template?.label ?? '',
-        optionValue: item.option?.value ?? '',
+        optionValue: item.customValue?.trim() || item.option?.value || '',
         categoryEn: item.template?.categoryEn,
         labelEn: item.template?.labelEn,
-        optionValueEn: item.option?.valueEn,
+        optionValueEn: item.customValueEn ?? item.option?.valueEn,
       })),
       usableArea: round?.job?.usableArea,
       floorCount: Number.isNaN(floorCount) ? null : floorCount,

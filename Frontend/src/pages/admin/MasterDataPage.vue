@@ -1068,6 +1068,7 @@ import IconBounceSpinner from 'src/components/IconBounceSpinner.vue';
 import AdminMasterDataCard from 'src/components/AdminMasterDataCard.vue';
 import AdminMasterDataFormDialog from 'src/components/AdminMasterDataFormDialog.vue';
 import AdminMasterDataBilingualField from 'src/components/AdminMasterDataBilingualField.vue';
+import { sortSummaryOptions } from 'src/utils/summaryOptionSort';
 import { useMasterDataStore } from 'src/stores/useMasterData';
 import type {
   Room,
@@ -1396,7 +1397,7 @@ const drillDownSummaryOptionGroups = computed<SummaryOptionGroupView[]>(() => {
   if (!tpl) return [];
 
   const map = new Map<string, SummaryOptionGroupView>();
-  for (const opt of tpl.options ?? []) {
+  for (const opt of sortSummaryOptions(tpl.options, tpl.label)) {
     const groupName = opt.group?.trim() || '';
     const key = groupName || '__general__';
     if (!map.has(key)) {

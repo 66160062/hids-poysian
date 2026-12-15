@@ -109,6 +109,9 @@ export default {
     fixFailedUploads: 'Some photos failed to upload. Tap a photo to retry or remove it.',
     clearCategory: 'Clear Category',
     clearItem: 'Clear',
+    otherCustomOption: 'Other (specify)',
+    customBreakerPlaceholder: 'Enter size e.g. 50, 63, 30(100)',
+    ampUnit: 'Amps',
   },
   verify: {
     title: 'Verify Repair Work',

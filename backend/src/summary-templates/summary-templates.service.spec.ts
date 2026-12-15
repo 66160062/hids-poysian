@@ -77,6 +77,38 @@ describe('SummaryTemplatesService', () => {
     ]);
   });
 
+  it('keeps group order by earliest optionId and sorts numeric options ascending within each group', async () => {
+    templatesRepo.find.mockResolvedValue([
+      {
+        templateId: 12,
+        label: 'มิเตอร์ไฟฟ้า',
+        options: [
+          { optionId: 61, group: 'จำนวนสายไฟ', value: '2 Pole' },
+          { optionId: 36, group: 'การติดตั้ง', value: 'ติดตั้งเรียบร้อย' },
+          { optionId: 37, group: 'การติดตั้ง', value: 'ยังไม่ได้ติดตั้ง' },
+          { optionId: 38, group: 'ขนาดเมนเบรคเกอร์', value: '100 แอมป์' },
+          { optionId: 39, group: 'ขนาดเมนเบรคเกอร์', value: '150 แอมป์' },
+          { optionId: 62, group: 'ขนาดเมนเบรคเกอร์', value: '50 แอมป์' },
+          { optionId: 40, group: 'จำนวนสายไฟ', value: '1 Pole' },
+          { optionId: 41, group: 'จำนวนสายไฟ', value: '3 Pole' },
+        ],
+      },
+    ]);
+
+    const result = await service.findAll();
+
+    expect(result[0].options.map((o) => `${o.group}:${o.value}`)).toEqual([
+      'การติดตั้ง:ติดตั้งเรียบร้อย',
+      'การติดตั้ง:ยังไม่ได้ติดตั้ง',
+      'ขนาดเมนเบรคเกอร์:50 แอมป์',
+      'ขนาดเมนเบรคเกอร์:100 แอมป์',
+      'ขนาดเมนเบรคเกอร์:150 แอมป์',
+      'จำนวนสายไฟ:1 Pole',
+      'จำนวนสายไฟ:2 Pole',
+      'จำนวนสายไฟ:3 Pole',
+    ]);
+  });
+
   it('updates trimmed fields onto the loaded template before saving', async () => {
     templatesRepo.findOneByOrFail.mockResolvedValue({
       templateId: 4,

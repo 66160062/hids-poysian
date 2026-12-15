@@ -383,6 +383,54 @@ describe('InspectionSummaryItemsService', () => {
 
       expect(dataSource.transaction).not.toHaveBeenCalled();
     });
+
+    it('saves custom typed values with deterministic English amp translation and groupEn', async () => {
+      const result = await service.replaceForRound(7, [
+        {
+          templateId: 1,
+          customGroup: 'ขนาดเมนเบรคเกอร์',
+          customValue: '63 แอมป์',
+          detailValue: '',
+        },
+        {
+          templateId: 2,
+          customGroup: 'ขนาดเมนเบรคเกอร์',
+          customValue: '30(100) แอมป์',
+          detailValue: '',
+        },
+      ]);
+
+      expect(result).toEqual([
+        expect.objectContaining({
+          template: { templateId: 1 },
+          option: null,
+          customGroup: 'ขนาดเมนเบรคเกอร์',
+          customGroupEn: 'Main Breaker Size',
+          customValue: '63 แอมป์',
+          customValueEn: '63 Amps',
+        }),
+        expect.objectContaining({
+          template: { templateId: 2 },
+          option: null,
+          customGroup: 'ขนาดเมนเบรคเกอร์',
+          customGroupEn: 'Main Breaker Size',
+          customValue: '30(100) แอมป์',
+          customValueEn: '30(100) Amps',
+        }),
+      ]);
+    });
+
+    it('rejects a custom item when customGroup or customValue is blank and optionId is omitted', async () => {
+      await expect(
+        service.replaceForRound(7, [
+          {
+            templateId: 1,
+            customGroup: 'ขนาดเมนเบรคเกอร์',
+            customValue: '   ',
+          },
+        ]),
+      ).rejects.toThrow(BadRequestException);
+    });
   });
 
   describe('update', () => {
