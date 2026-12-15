@@ -1,13 +1,15 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsOptional, IsString } from 'class-validator';
+import { IsNotEmpty, IsOptional, IsString } from 'class-validator';
 
 export class CreateSummaryTemplateDto {
   @ApiProperty({ example: 'งานโครงสร้าง' })
   @IsString()
+  @IsNotEmpty()
   category!: string;
 
   @ApiProperty({ example: 'สภาพโดยรวม' })
   @IsString()
+  @IsNotEmpty()
   label!: string;
 
   @ApiProperty({ example: 'Structural Work', required: false })

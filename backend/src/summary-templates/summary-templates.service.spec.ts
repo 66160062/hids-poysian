@@ -41,24 +41,59 @@ describe('SummaryTemplatesService', () => {
     expect(service).toBeDefined();
   });
 
-  it('loads relations when finding all templates', async () => {
-    await service.findAll();
+  it('loads relations in deterministic order and sorts house direction options', async () => {
+    templatesRepo.find.mockResolvedValue([
+      {
+        templateId: 1,
+        label: 'ทิศทางของบ้าน',
+        options: [
+          { optionId: 59, value: 'ตะวันออกเฉียงใต้' },
+          { optionId: 1, value: 'เหนือ' },
+          { optionId: 5, value: 'ตะวันตกเฉียงใต้' },
+          { optionId: 6, value: 'ตะวันออกเฉียงเหนือ' },
+          { optionId: 2, value: 'ใต้' },
+          { optionId: 60, value: 'ตะวันตกเฉียงเหนือ' },
+          { optionId: 3, value: 'ตะวันออก' },
+          { optionId: 4, value: 'ตะวันตก' },
+        ],
+      },
+    ]);
+
+    const result = await service.findAll();
 
     expect(templatesRepo.find).toHaveBeenCalledWith({
       relations: ['options'],
+      order: { templateId: 'ASC', options: { optionId: 'ASC' } },
     });
+    expect(result[0].options.map((o) => o.value)).toEqual([
+      'เหนือ',
+      'ใต้',
+      'ตะวันออก',
+      'ตะวันตก',
+      'ตะวันออกเฉียงเหนือ',
+      'ตะวันออกเฉียงใต้',
+      'ตะวันตกเฉียงใต้',
+      'ตะวันตกเฉียงเหนือ',
+    ]);
   });
 
-  it('merges the dto onto the loaded template before saving', async () => {
+  it('updates trimmed fields onto the loaded template before saving', async () => {
     templatesRepo.findOneByOrFail.mockResolvedValue({
       templateId: 4,
-      title: 'เดิม',
+      category: 'เดิม',
+      label: 'เดิม',
+      categoryEn: null,
+      labelEn: null,
     });
-    templatesRepo.save.mockImplementation((value) => value);
+    templatesRepo.save.mockImplementation((value: unknown) => value);
 
     await expect(
-      service.update(4, { title: 'ใหม่' } as never),
-    ).resolves.toMatchObject({ templateId: 4, title: 'ใหม่' });
+      service.update(4, { label: '  ใหม่  ', labelEn: ' New ' }),
+    ).resolves.toMatchObject({
+      templateId: 4,
+      label: 'ใหม่',
+      labelEn: 'New',
+    });
   });
 
   it('hard-removes a template once loaded', async () => {

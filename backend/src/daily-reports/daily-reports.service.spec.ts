@@ -236,7 +236,7 @@ describe('DailyReportsService', () => {
         scheduledDate: past,
         teamId: 7,
         isBackdated: true,
-      } as never);
+      });
 
       expect(roundRepo.save).toHaveBeenCalledWith(
         expect.objectContaining({ isBackdated: true }),
@@ -251,7 +251,7 @@ describe('DailyReportsService', () => {
       past.setDate(past.getDate() - 15);
 
       await expect(
-        service.createRound(1, { scheduledDate: past } as never),
+        service.createRound(1, { scheduledDate: past }),
       ).rejects.toBeInstanceOf(BadRequestException);
       expect(dataSource.transaction).not.toHaveBeenCalled();
     });

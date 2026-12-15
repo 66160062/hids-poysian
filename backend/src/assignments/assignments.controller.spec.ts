@@ -58,7 +58,9 @@ describe('AssignmentsController', () => {
     await app.init();
 
     try {
-      await request(app.getHttpServer()).get('/job-assignments/job/1').expect(401);
+      await request(app.getHttpServer())
+        .get('/job-assignments/job/1')
+        .expect(401);
       await request(app.getHttpServer())
         .get('/job-assignments/job/1')
         .set('Authorization', 'Bearer link-token')

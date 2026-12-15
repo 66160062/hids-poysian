@@ -415,7 +415,9 @@ describe('AuthService', () => {
     );
 
     jwtService.verifyAsync.mockRejectedValueOnce(
-      Object.assign(new Error('invalid signature'), { name: 'JsonWebTokenError' }),
+      Object.assign(new Error('invalid signature'), {
+        name: 'JsonWebTokenError',
+      }),
     );
     await expect(service.verifyLinkToken('forged')).rejects.toBeInstanceOf(
       UnauthorizedException,

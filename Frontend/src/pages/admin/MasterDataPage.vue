@@ -17,8 +17,8 @@
       </div>
 
       <!-- KPI Summary Cards -->
-      <div class="kpi-row row no-wrap q-col-gutter-sm q-mb-md">
-        <div class="kpi-col col">
+      <div class="kpi-row row q-col-gutter-sm q-mb-md">
+        <div class="kpi-col col-4 col-md">
           <q-card
             flat
             bordered
@@ -39,7 +39,7 @@
             </q-card-section>
           </q-card>
         </div>
-        <div class="kpi-col col">
+        <div class="kpi-col col-4 col-md">
           <q-card
             flat
             bordered
@@ -60,7 +60,7 @@
             </q-card-section>
           </q-card>
         </div>
-        <div class="kpi-col col">
+        <div class="kpi-col col-4 col-md">
           <q-card
             flat
             bordered
@@ -81,7 +81,7 @@
             </q-card-section>
           </q-card>
         </div>
-        <div class="kpi-col col">
+        <div class="kpi-col col-4 col-md">
           <q-card
             flat
             bordered
@@ -102,7 +102,7 @@
             </q-card-section>
           </q-card>
         </div>
-        <div class="kpi-col col">
+        <div class="kpi-col col-4 col-md">
           <q-card
             flat
             bordered
@@ -119,6 +119,27 @@
               <div class="q-ml-sm">
                 <div class="text-caption text-grey-7">{{ t('adminManage.masterData.kpiSubCategories') }}</div>
                 <div class="text-h6 text-weight-bold text-dark">{{ store.defectSubCategories.length }}</div>
+              </div>
+            </q-card-section>
+          </q-card>
+        </div>
+        <div class="kpi-col col-4 col-md">
+          <q-card
+            flat
+            bordered
+            class="kpi-card theme-summary shadow-1 cursor-pointer"
+            :class="{ 'kpi-card--active': activeTab === 'summaryTemplates' }"
+            v-ripple
+            tabindex="0"
+            role="button"
+            @click="activeTab = 'summaryTemplates'"
+            @keyup.enter="activeTab = 'summaryTemplates'"
+          >
+            <q-card-section class="q-pa-sm row items-center no-wrap">
+              <q-avatar class="tone-avatar" icon="fact_check" size="40px" />
+              <div class="q-ml-sm">
+                <div class="text-caption text-grey-7">{{ t('adminManage.masterData.kpiSummaryTemplates') }}</div>
+                <div class="text-h6 text-weight-bold text-dark">{{ store.summaryTemplates.length }}</div>
               </div>
             </q-card-section>
           </q-card>
@@ -178,6 +199,49 @@
                 :active="selectedCategoryFilter === opt.value"
                 active-class="bg-blue-1 text-primary text-weight-bold"
                 @click="selectedCategoryFilter = opt.value"
+              >
+                <q-item-section>
+                  <q-item-label>{{ opt.label }}</q-item-label>
+                </q-item-section>
+              </q-item>
+            </q-list>
+          </q-menu>
+        </q-btn>
+
+        <!-- Round Tune Filter Button (หมวดสรุปรายงาน — เฉพาะแท็บสรุปรายงาน) -->
+        <q-btn
+          v-if="activeTab === 'summaryTemplates'"
+          round
+          unelevated
+          :color="selectedSummaryCategoryFilter !== 'ALL' ? 'primary' : 'white'"
+          :text-color="selectedSummaryCategoryFilter !== 'ALL' ? 'white' : 'primary'"
+          icon="tune"
+          class="shadow-1 shrink-0"
+          style="height: 44px; width: 44px; min-height: 44px; min-width: 44px"
+        >
+          <q-badge
+            v-if="selectedSummaryCategoryFilter !== 'ALL'"
+            color="red"
+            floating
+            rounded
+            style="top: 2px; right: 2px"
+          >
+            1
+          </q-badge>
+
+          <q-menu anchor="bottom right" self="top right" :offset="[0, 8]" class="rounded-borders shadow-3">
+            <q-list style="min-width: 230px" class="q-py-xs">
+              <q-item-label header class="text-caption text-weight-bold text-grey-7">
+                {{ t('adminManage.masterData.filterSummaryCategory') }}
+              </q-item-label>
+              <q-item
+                v-for="opt in summaryCategoryOptionsWithAll"
+                :key="opt.value"
+                clickable
+                v-close-popup
+                :active="selectedSummaryCategoryFilter === opt.value"
+                active-class="bg-blue-1 text-primary text-weight-bold"
+                @click="selectedSummaryCategoryFilter = opt.value"
               >
                 <q-item-section>
                   <q-item-label>{{ opt.label }}</q-item-label>
@@ -426,6 +490,61 @@
           />
         </div>
       </div>
+
+      <!-- 5. หัวข้อและตัวเลือกสรุปรายงาน (Summary Templates & Options) View -->
+      <div v-else-if="activeTab === 'summaryTemplates'">
+        <div v-if="filteredSummaryTemplates.length === 0" class="text-center q-py-xl text-grey-6">
+          <q-icon name="fact_check" size="64px" class="q-mb-md" />
+          <div>{{ t('adminManage.masterData.noSummaryTemplatesFound') }}</div>
+        </div>
+
+        <div v-else class="row q-col-gutter-md">
+          <div
+            v-for="tpl in paginatedSummaryTemplates"
+            :key="tpl.templateId"
+            class="col-12 col-sm-6 col-md-4"
+          >
+            <AdminMasterDataCard
+              class="theme-summary"
+              :title="tpl.label"
+              :subtitle="tpl.labelEn"
+              :id="tpl.templateId"
+              :badge="tpl.category"
+              badge-class="bg-green-1 text-green-9"
+              @open="openSummaryTemplateDrillDown(tpl)"
+              @edit="openSummaryTemplateModal(tpl)"
+              @delete="confirmDelete('summaryTemplate', tpl.templateId, tpl.label)"
+            >
+              <template #tags>
+                <q-badge color="green-1" text-color="green-9" class="tag-badge">
+                  <q-icon name="checklist" size="14px" class="q-mr-xs" />
+                  {{ t('adminManage.masterData.summaryOptionsCount', { count: tpl.options?.length ?? 0 }) }}
+                </q-badge>
+              </template>
+              <template #action>
+                <div class="row items-center tone-text text-weight-bold text-caption">
+                  {{ t('adminManage.masterData.tapToManageOptions') }}
+                  <q-icon name="chevron_right" size="20px" />
+                </div>
+              </template>
+            </AdminMasterDataCard>
+          </div>
+        </div>
+
+        <!-- Pagination Controls -->
+        <div v-if="maxPageSummaryTemplates > 1" class="row justify-center q-mt-lg">
+          <q-pagination
+            v-model="pageSummaryTemplates"
+            :max="maxPageSummaryTemplates"
+            :max-pages="5"
+            direction-links
+            boundary-links
+            color="primary"
+            active-color="primary"
+            active-text-color="white"
+          />
+        </div>
+      </div>
     </div>
 
     <!-- Category Drill-Down Dialog (ดูตำหนิในหมวดงานนี้ + เพิ่มตำหนิ Inline ในตัว) -->
@@ -643,6 +762,293 @@
         />
       </div>
     </AdminMasterDataFormDialog>
+
+    <!-- Summary Template Drill-Down Dialog (ดู/เพิ่ม/แก้ไข/ลบ ตัวเลือกสรุปรายงานในหัวข้อนี้) -->
+    <q-dialog v-model="showSummaryDrillDownDialog">
+      <q-card class="drill-dialog-card">
+        <q-card-section class="drill-dialog-header row items-center no-wrap">
+          <div class="drill-dialog-header-icon">
+            <q-icon name="fact_check" size="24px" />
+          </div>
+          <div class="col q-ml-md" style="min-width: 0">
+            <div class="drill-dialog-title text-weight-bold text-dark ellipsis">
+              {{ selectedSummaryTemplateForDrillDown?.label }}
+            </div>
+            <div class="text-caption text-grey-7">
+              {{
+                t('adminManage.masterData.summaryDrillDownSubtitle', {
+                  category: selectedSummaryTemplateForDrillDown?.category || '-',
+                  count: selectedSummaryTemplateForDrillDown?.options?.length ?? 0,
+                })
+              }}
+            </div>
+          </div>
+          <q-btn icon="close" flat round dense class="drill-dialog-close-btn" v-close-popup />
+        </q-card-section>
+        <q-separator />
+
+        <q-card-section class="drill-dialog-body summary-drill-body">
+          <!-- Inline Add Summary Option Form (สไตล์เดียวกับ AdminMasterDataFormDialog) -->
+          <div class="summary-inline-card q-mb-md">
+            <div class="row items-center q-mb-md">
+              <q-icon name="add_circle" color="primary" size="20px" class="q-mr-xs" />
+              <span class="text-subtitle2 text-weight-bold text-dark">
+                {{ t('adminManage.masterData.summaryInlineFormTitle') }}
+              </span>
+            </div>
+            <q-form class="q-gutter-y-md" @submit="handleInlineAddSummaryOption">
+              <div>
+                <div class="dialog-field-label">
+                  {{ t('adminManage.masterData.summaryOptionGroupLabel') }}
+                </div>
+                <div class="row q-gutter-xs">
+                  <q-chip
+                    v-for="opt in drillDownGroupSelectOptions"
+                    :key="opt.value"
+                    clickable
+                    dense
+                    :color="inlineSummaryOptionForm.groupMode === opt.value ? 'primary' : 'grey-2'"
+                    :text-color="inlineSummaryOptionForm.groupMode === opt.value ? 'white' : 'grey-9'"
+                    class="summary-group-chip"
+                    @click="inlineSummaryOptionForm.groupMode = opt.value"
+                  >
+                    {{ opt.label }}
+                  </q-chip>
+                </div>
+              </div>
+
+              <template v-if="inlineSummaryOptionForm.groupMode === NEW_SUMMARY_GROUP_KEY">
+                <AdminMasterDataBilingualField
+                  v-model:th="inlineSummaryOptionForm.newGroup"
+                  v-model:en="inlineSummaryOptionForm.newGroupEn"
+                  :th-label="t('adminManage.masterData.summaryOptionGroupThLabel')"
+                  :en-label="t('adminManage.masterData.summaryOptionGroupEnLabel')"
+                  :th-required-message="t('adminManage.masterData.summaryOptionGroupRequired')"
+                  dense
+                  filled
+                />
+                <div>
+                  <div class="dialog-field-label">
+                    {{ t('adminManage.masterData.summaryOptionTypeLabel') }}
+                  </div>
+                  <q-btn-toggle
+                    v-model="inlineSummaryOptionForm.newType"
+                    unelevated
+                    spread
+                    no-caps
+                    toggle-color="primary"
+                    color="grey-2"
+                    text-color="grey-8"
+                    class="summary-type-toggle"
+                    :options="[
+                      { label: t('adminManage.masterData.summaryOptionTypeRadio'), value: 'radio' },
+                      { label: t('adminManage.masterData.summaryOptionTypeCheckbox'), value: 'checkbox' },
+                    ]"
+                  />
+                </div>
+              </template>
+
+              <AdminMasterDataBilingualField
+                v-model:th="inlineSummaryOptionForm.value"
+                v-model:en="inlineSummaryOptionForm.valueEn"
+                :th-label="t('adminManage.masterData.summaryOptionValueThLabel')"
+                :en-label="t('adminManage.masterData.summaryOptionValueEnLabel')"
+                :th-required-message="t('adminManage.masterData.summaryOptionValueRequired')"
+                dense
+                filled
+              />
+
+              <q-btn
+                type="submit"
+                color="primary"
+                icon="add"
+                :label="t('adminManage.masterData.inlineFormAdd')"
+                unelevated
+                no-caps
+                class="full-width summary-inline-submit-btn"
+                :loading="saving"
+              />
+            </q-form>
+          </div>
+
+          <!-- Grouped Summary Options List -->
+          <div v-if="drillDownSummaryOptionGroups.length === 0" class="text-center q-py-lg text-grey-6">
+            <q-icon name="info" size="48px" class="q-mb-xs" />
+            <div>{{ t('adminManage.masterData.noSummaryOptionsInTemplate') }}</div>
+          </div>
+
+          <div v-else class="q-gutter-y-md">
+            <div
+              v-for="grp in drillDownSummaryOptionGroups"
+              :key="grp.key"
+              class="summary-option-group-box"
+            >
+              <div class="summary-option-group-head row items-center justify-between no-wrap">
+                <div class="row items-center q-gutter-x-xs ellipsis">
+                  <span class="text-body2 text-weight-bold text-dark">
+                    {{ grp.group || t('adminManage.masterData.summaryGeneralGroup') }}
+                  </span>
+                  <span v-if="grp.groupEn" class="text-caption text-grey-6">({{ grp.groupEn }})</span>
+                </div>
+                <q-badge
+                  :color="grp.type === 'checkbox' ? 'teal-1' : 'blue-1'"
+                  :text-color="grp.type === 'checkbox' ? 'teal-9' : 'primary'"
+                  class="summary-type-pill"
+                >
+                  {{
+                    grp.type === 'checkbox'
+                      ? t('adminManage.masterData.summaryOptionTypeShortCheckbox')
+                      : t('adminManage.masterData.summaryOptionTypeShortRadio')
+                  }}
+                </q-badge>
+              </div>
+
+              <q-list separator>
+                <q-item v-for="opt in grp.options" :key="opt.optionId" class="summary-option-row">
+                  <q-item-section avatar class="summary-option-avatar">
+                    <q-icon
+                      :name="opt.type === 'checkbox' ? 'check_box_outline_blank' : 'radio_button_unchecked'"
+                      color="primary"
+                      size="20px"
+                    />
+                  </q-item-section>
+                  <q-item-section>
+                    <q-item-label class="text-weight-bold text-dark">{{ opt.value }}</q-item-label>
+                    <q-item-label caption class="text-grey-7">{{ opt.valueEn || '-' }}</q-item-label>
+                  </q-item-section>
+                  <q-item-section side>
+                    <div class="row items-center no-wrap q-gutter-x-xs">
+                      <q-btn
+                        flat
+                        round
+                        dense
+                        color="primary"
+                        icon="edit"
+                        size="sm"
+                        @click="openSummaryOptionModal(opt)"
+                      />
+                      <q-btn
+                        flat
+                        round
+                        dense
+                        color="negative"
+                        icon="delete"
+                        size="sm"
+                        @click="confirmDelete('summaryOption', opt.optionId, opt.value)"
+                      />
+                    </div>
+                  </q-item-section>
+                </q-item>
+              </q-list>
+            </div>
+          </div>
+        </q-card-section>
+      </q-card>
+    </q-dialog>
+
+    <!-- Dialog 6: Summary Template Dialog (เพิ่ม/แก้ไขหัวข้อสรุปรายงาน) -->
+    <AdminMasterDataFormDialog
+      v-model="showSummaryTemplateModal"
+      form-id="summary-template-form"
+      icon="fact_check"
+      :is-editing="isEdit"
+      :saving="saving"
+      :title="
+        isEdit
+          ? t('adminManage.masterData.editSummaryTemplateTitle')
+          : t('adminManage.masterData.addSummaryTemplateTitle')
+      "
+      @submit="saveSummaryTemplate"
+    >
+      <div v-if="existingSummaryCategories.length > 0">
+        <div class="dialog-field-label">{{ t('adminManage.masterData.summaryCategoryQuickPick') }}</div>
+        <div class="row q-gutter-xs">
+          <q-chip
+            v-for="cat in existingSummaryCategories"
+            :key="cat.category"
+            clickable
+            dense
+            :color="summaryTemplateForm.category === cat.category ? 'primary' : 'grey-2'"
+            :text-color="summaryTemplateForm.category === cat.category ? 'white' : 'grey-9'"
+            @click="pickSummaryCategory(cat)"
+          >
+            {{ cat.category }}
+          </q-chip>
+        </div>
+      </div>
+
+      <AdminMasterDataBilingualField
+        v-model:th="summaryTemplateForm.category"
+        v-model:en="summaryTemplateForm.categoryEn"
+        :th-label="t('adminManage.masterData.summaryCategoryThLabel')"
+        :en-label="t('adminManage.masterData.summaryCategoryEnLabel')"
+        :th-required-message="t('adminManage.masterData.summaryCategoryRequired')"
+        dense
+        filled
+      />
+
+      <AdminMasterDataBilingualField
+        v-model:th="summaryTemplateForm.label"
+        v-model:en="summaryTemplateForm.labelEn"
+        :th-label="t('adminManage.masterData.summaryLabelThLabel')"
+        :en-label="t('adminManage.masterData.summaryLabelEnLabel')"
+        :th-required-message="t('adminManage.masterData.summaryLabelRequired')"
+        dense
+        filled
+      />
+    </AdminMasterDataFormDialog>
+
+    <!-- Dialog 7: Edit Summary Option Dialog (แก้ไขตัวเลือกสรุปรายงาน) -->
+    <AdminMasterDataFormDialog
+      v-model="showSummaryOptionModal"
+      form-id="summary-option-form"
+      icon="checklist"
+      :is-editing="true"
+      :saving="saving"
+      :title="t('adminManage.masterData.editSummaryOptionTitle')"
+      @submit="saveSummaryOption"
+    >
+      <AdminMasterDataBilingualField
+        v-model:th="summaryOptionForm.value"
+        v-model:en="summaryOptionForm.valueEn"
+        :th-label="t('adminManage.masterData.summaryOptionValueThLabel')"
+        :en-label="t('adminManage.masterData.summaryOptionValueEnLabel')"
+        :th-required-message="t('adminManage.masterData.summaryOptionValueRequired')"
+        dense
+        filled
+      />
+
+      <AdminMasterDataBilingualField
+        v-model:th="summaryOptionForm.group"
+        v-model:en="summaryOptionForm.groupEn"
+        :th-label="t('adminManage.masterData.summaryOptionGroupThLabel')"
+        :en-label="t('adminManage.masterData.summaryOptionGroupEnLabel')"
+        :th-required-message="t('adminManage.masterData.summaryOptionGroupRequired')"
+        dense
+        filled
+      />
+
+      <div>
+        <div class="dialog-field-label">{{ t('adminManage.masterData.summaryOptionTypeLabel') }}</div>
+        <q-btn-toggle
+          v-model="summaryOptionForm.type"
+          unelevated
+          spread
+          no-caps
+          toggle-color="primary"
+          color="grey-2"
+          text-color="grey-8"
+          class="rounded-borders"
+          :options="[
+            { label: t('adminManage.masterData.summaryOptionTypeRadio'), value: 'radio' },
+            { label: t('adminManage.masterData.summaryOptionTypeCheckbox'), value: 'checkbox' },
+          ]"
+        />
+        <div class="text-caption text-grey-6 q-mt-xs">
+          {{ t('adminManage.masterData.summaryOptionGroupSyncHint') }}
+        </div>
+      </div>
+    </AdminMasterDataFormDialog>
   </q-page>
 </template>
 
@@ -661,17 +1067,28 @@ import type {
   DefectCategory,
   DefectSubCategory,
   Floor,
+  SummaryTemplateMaster,
+  SummaryTemplateOptionMaster,
 } from 'src/types/master-data';
 
 const { t, locale } = useI18n({ useScope: 'global' });
 const $q = useQuasar();
 const store = useMasterDataStore();
 
-type TabType = 'defectCategories' | 'rooms' | 'subRooms' | 'floors' | 'defectSubCategories';
+type TabType =
+  | 'defectCategories'
+  | 'rooms'
+  | 'subRooms'
+  | 'floors'
+  | 'defectSubCategories'
+  | 'summaryTemplates';
+
+const NEW_SUMMARY_GROUP_KEY = '__new__';
 
 const activeTab = ref<TabType>('defectCategories');
 const searchQuery = ref('');
 const selectedCategoryFilter = ref<number | 'ALL'>('ALL');
+const selectedSummaryCategoryFilter = ref<string>('ALL');
 const saving = ref(false);
 // store ยังมีข้อมูลค้างจากรอบก่อน → ไม่ต้องบังด้วย spinner โหลดใหม่เบื้องหลังเอา
 const initialLoading = ref(store.rooms.length === 0 && store.defectCategories.length === 0);
@@ -685,11 +1102,31 @@ const pageRooms = ref(1);
 const pageSubRooms = ref(1);
 const pageFloors = ref(1);
 const pageSubCategories = ref(1);
+const pageSummaryTemplates = ref(1);
 
 // Drill-down dialog state
 const showCategoryDrillDownDialog = ref(false);
 const selectedCategoryForDrillDown = ref<DefectCategory | null>(null);
 const inlineSubCategoryForm = ref({ name: '', nameEn: '' });
+
+// Summary Template Drill-Down & Option states
+const showSummaryDrillDownDialog = ref(false);
+const selectedSummaryTemplateId = ref<number | null>(null);
+const inlineSummaryOptionForm = ref<{
+  groupMode: string;
+  newGroup: string;
+  newGroupEn: string;
+  newType: 'radio' | 'checkbox';
+  value: string;
+  valueEn: string;
+}>({
+  groupMode: NEW_SUMMARY_GROUP_KEY,
+  newGroup: '',
+  newGroupEn: '',
+  newType: 'radio',
+  value: '',
+  valueEn: '',
+});
 
 // Standard Modals
 const showRoomModal = ref(false);
@@ -697,6 +1134,8 @@ const showSubRoomModal = ref(false);
 const showCategoryModal = ref(false);
 const showSubCategoryModal = ref(false);
 const showFloorModal = ref(false);
+const showSummaryTemplateModal = ref(false);
+const showSummaryOptionModal = ref(false);
 
 // Forms
 const roomForm = ref({ roomName: '', roomNameEn: '' });
@@ -708,6 +1147,26 @@ const floorForm = ref<{ label: string; labelEn: string; floorOrder?: number }>({
 });
 const categoryForm = ref({ name: '', nameEn: '' });
 const subCategoryForm = ref({ name: '', nameEn: '', categoryId: null as number | null });
+const summaryTemplateForm = ref({
+  category: '',
+  categoryEn: '',
+  label: '',
+  labelEn: '',
+});
+const summaryOptionEditId = ref<number | null>(null);
+const summaryOptionForm = ref<{
+  value: string;
+  valueEn: string;
+  group: string;
+  groupEn: string;
+  type: 'radio' | 'checkbox';
+}>({
+  value: '',
+  valueEn: '',
+  group: '',
+  groupEn: '',
+  type: 'radio',
+});
 
 onMounted(async () => {
   try {
@@ -729,12 +1188,37 @@ onActivated(() => {
 });
 
 // Reset pagination pages on search or tab change
-watch([searchQuery, activeTab, selectedCategoryFilter], () => {
+watch([searchQuery, activeTab, selectedCategoryFilter, selectedSummaryCategoryFilter], () => {
   pageCategories.value = 1;
   pageRooms.value = 1;
   pageSubRooms.value = 1;
   pageFloors.value = 1;
   pageSubCategories.value = 1;
+  pageSummaryTemplates.value = 1;
+});
+
+const existingSummaryCategories = computed(() => {
+  const seen = new Map<string, { category: string; categoryEn: string }>();
+  for (const tpl of store.summaryTemplates) {
+    if (!seen.has(tpl.category)) {
+      seen.set(tpl.category, {
+        category: tpl.category,
+        categoryEn: tpl.categoryEn || '',
+      });
+    }
+  }
+  return Array.from(seen.values());
+});
+
+const summaryCategoryOptionsWithAll = computed(() => {
+  void locale.value;
+  return [
+    { label: t('adminManage.masterData.allSummaryCategories'), value: 'ALL' },
+    ...existingSummaryCategories.value.map((c) => ({
+      label: c.category + (c.categoryEn ? ` (${c.categoryEn})` : ''),
+      value: c.category,
+    })),
+  ];
 });
 
 const categoryOptions = computed(() => {
@@ -846,6 +1330,91 @@ const paginatedSubCategories = computed(() => {
   return filteredSubCategories.value.slice(start, start + itemsPerPage);
 });
 
+const filteredSummaryTemplates = computed(() => {
+  let list = store.summaryTemplates;
+
+  if (selectedSummaryCategoryFilter.value !== 'ALL') {
+    list = list.filter((tpl) => tpl.category === selectedSummaryCategoryFilter.value);
+  }
+
+  if (searchQuery.value) {
+    const q = searchQuery.value.toLowerCase();
+    list = list.filter(
+      (tpl) =>
+        tpl.label.toLowerCase().includes(q) ||
+        (tpl.labelEn && tpl.labelEn.toLowerCase().includes(q)) ||
+        tpl.category.toLowerCase().includes(q) ||
+        (tpl.categoryEn && tpl.categoryEn.toLowerCase().includes(q)) ||
+        (tpl.options ?? []).some(
+          (o) =>
+            o.value.toLowerCase().includes(q) ||
+            (o.valueEn && o.valueEn.toLowerCase().includes(q)) ||
+            (o.group && o.group.toLowerCase().includes(q)),
+        ),
+    );
+  }
+
+  return list;
+});
+
+const maxPageSummaryTemplates = computed(
+  () => Math.ceil(filteredSummaryTemplates.value.length / itemsPerPage) || 1,
+);
+const paginatedSummaryTemplates = computed(() => {
+  const start = (pageSummaryTemplates.value - 1) * itemsPerPage;
+  return filteredSummaryTemplates.value.slice(start, start + itemsPerPage);
+});
+
+// Summary Template Drill-Down Computed
+const selectedSummaryTemplateForDrillDown = computed<SummaryTemplateMaster | null>(() => {
+  if (selectedSummaryTemplateId.value === null) return null;
+  return (
+    store.summaryTemplates.find((tpl) => tpl.templateId === selectedSummaryTemplateId.value) ?? null
+  );
+});
+
+interface SummaryOptionGroupView {
+  key: string;
+  group: string;
+  groupEn: string;
+  type: 'radio' | 'checkbox';
+  options: SummaryTemplateOptionMaster[];
+}
+
+const drillDownSummaryOptionGroups = computed<SummaryOptionGroupView[]>(() => {
+  const tpl = selectedSummaryTemplateForDrillDown.value;
+  if (!tpl) return [];
+
+  const map = new Map<string, SummaryOptionGroupView>();
+  for (const opt of tpl.options ?? []) {
+    const groupName = opt.group?.trim() || '';
+    const key = groupName || '__general__';
+    if (!map.has(key)) {
+      map.set(key, {
+        key,
+        group: groupName,
+        groupEn: opt.groupEn?.trim() || '',
+        type: opt.type === 'checkbox' ? 'checkbox' : 'radio',
+        options: [],
+      });
+    }
+    map.get(key)!.options.push(opt);
+  }
+  return Array.from(map.values());
+});
+
+const drillDownGroupSelectOptions = computed(() => {
+  void locale.value;
+  const existing = drillDownSummaryOptionGroups.value.map((grp) => ({
+    label: grp.group || t('adminManage.masterData.summaryGeneralGroup'),
+    value: grp.key,
+  }));
+  return [
+    ...existing,
+    { label: t('adminManage.masterData.summaryOptionNewGroup'), value: NEW_SUMMARY_GROUP_KEY },
+  ];
+});
+
 // Category Drilldown Items
 const categoryDrillDownItems = computed(() => {
   if (!selectedCategoryForDrillDown.value) return [];
@@ -873,6 +1442,7 @@ function handleAddNew() {
   else if (activeTab.value === 'floors') openFloorModal();
   else if (activeTab.value === 'defectCategories') openCategoryModal();
   else if (activeTab.value === 'defectSubCategories') openSubCategoryModal();
+  else if (activeTab.value === 'summaryTemplates') openSummaryTemplateModal();
 }
 
 // Open Category Drill Down Dialog
@@ -1102,8 +1672,176 @@ async function saveFloor() {
   }
 }
 
+// 6. Summary Template Drill-Down & Options
+function openSummaryTemplateDrillDown(tpl: SummaryTemplateMaster) {
+  selectedSummaryTemplateId.value = tpl.templateId;
+  const firstGroup = tpl.options?.[0]?.group?.trim() || (tpl.options?.length ? '__general__' : null);
+  inlineSummaryOptionForm.value = {
+    groupMode: firstGroup ?? NEW_SUMMARY_GROUP_KEY,
+    newGroup: '',
+    newGroupEn: '',
+    newType: 'radio',
+    value: '',
+    valueEn: '',
+  };
+  showSummaryDrillDownDialog.value = true;
+}
+
+async function handleInlineAddSummaryOption() {
+  const tpl = selectedSummaryTemplateForDrillDown.value;
+  if (!tpl) return;
+
+  const isNewGroup = inlineSummaryOptionForm.value.groupMode === NEW_SUMMARY_GROUP_KEY;
+  const matchedGroup = !isNewGroup
+    ? drillDownSummaryOptionGroups.value.find((g) => g.key === inlineSummaryOptionForm.value.groupMode)
+    : null;
+
+  const group = isNewGroup
+    ? inlineSummaryOptionForm.value.newGroup.trim()
+    : matchedGroup?.group || '';
+  const groupEn = isNewGroup
+    ? inlineSummaryOptionForm.value.newGroupEn.trim()
+    : matchedGroup?.groupEn || '';
+  const type: 'radio' | 'checkbox' = isNewGroup
+    ? inlineSummaryOptionForm.value.newType
+    : (matchedGroup?.type ?? 'radio');
+
+  saving.value = true;
+  try {
+    await store.createSummaryTemplateOption({
+      templateId: tpl.templateId,
+      value: inlineSummaryOptionForm.value.value.trim(),
+      valueEn: inlineSummaryOptionForm.value.valueEn.trim(),
+      group,
+      groupEn,
+      type,
+    });
+    inlineSummaryOptionForm.value = {
+      groupMode: group || '__general__',
+      newGroup: '',
+      newGroupEn: '',
+      newType: 'radio',
+      value: '',
+      valueEn: '',
+    };
+    $q.notify({ type: 'positive', message: t('adminManage.masterData.notifySaveSummaryOptionAdd') });
+  } catch (err: unknown) {
+    console.error(err);
+    $q.notify({ type: 'negative', message: t('adminManage.masterData.notifySaveError') });
+  } finally {
+    saving.value = false;
+  }
+}
+
+function pickSummaryCategory(cat: { category: string; categoryEn: string }) {
+  summaryTemplateForm.value.category = cat.category;
+  summaryTemplateForm.value.categoryEn = cat.categoryEn;
+}
+
+function openSummaryTemplateModal(row?: SummaryTemplateMaster) {
+  if (row) {
+    isEdit.value = true;
+    editId.value = row.templateId;
+    summaryTemplateForm.value = {
+      category: row.category,
+      categoryEn: row.categoryEn || '',
+      label: row.label,
+      labelEn: row.labelEn || '',
+    };
+  } else {
+    isEdit.value = false;
+    editId.value = null;
+    const defaultCat = existingSummaryCategories.value[0];
+    summaryTemplateForm.value = {
+      category: defaultCat?.category ?? '',
+      categoryEn: defaultCat?.categoryEn ?? '',
+      label: '',
+      labelEn: '',
+    };
+  }
+  showSummaryTemplateModal.value = true;
+}
+
+async function saveSummaryTemplate() {
+  saving.value = true;
+  try {
+    const payload = {
+      category: summaryTemplateForm.value.category.trim(),
+      categoryEn: summaryTemplateForm.value.categoryEn.trim(),
+      label: summaryTemplateForm.value.label.trim(),
+      labelEn: summaryTemplateForm.value.labelEn.trim(),
+    };
+    if (isEdit.value && editId.value) {
+      await store.updateSummaryTemplate(editId.value, payload);
+      $q.notify({
+        type: 'positive',
+        message: t('adminManage.masterData.notifySaveSummaryTemplateEdit'),
+      });
+    } else {
+      await store.createSummaryTemplate(payload);
+      $q.notify({
+        type: 'positive',
+        message: t('adminManage.masterData.notifySaveSummaryTemplateAdd'),
+      });
+    }
+    showSummaryTemplateModal.value = false;
+  } catch (err: unknown) {
+    console.error(err);
+    $q.notify({ type: 'negative', message: t('adminManage.masterData.notifySaveError') });
+  } finally {
+    saving.value = false;
+  }
+}
+
+function openSummaryOptionModal(opt: SummaryTemplateOptionMaster) {
+  summaryOptionEditId.value = opt.optionId;
+  summaryOptionForm.value = {
+    value: opt.value,
+    valueEn: opt.valueEn || '',
+    group: opt.group || '',
+    groupEn: opt.groupEn || '',
+    type: opt.type === 'checkbox' ? 'checkbox' : 'radio',
+  };
+  showSummaryOptionModal.value = true;
+}
+
+async function saveSummaryOption() {
+  if (!summaryOptionEditId.value) return;
+  saving.value = true;
+  try {
+    await store.updateSummaryTemplateOption(summaryOptionEditId.value, {
+      value: summaryOptionForm.value.value.trim(),
+      valueEn: summaryOptionForm.value.valueEn.trim(),
+      group: summaryOptionForm.value.group.trim(),
+      groupEn: summaryOptionForm.value.groupEn.trim(),
+      type: summaryOptionForm.value.type,
+    });
+    $q.notify({
+      type: 'positive',
+      message: t('adminManage.masterData.notifySaveSummaryOptionEdit'),
+    });
+    showSummaryOptionModal.value = false;
+  } catch (err: unknown) {
+    console.error(err);
+    $q.notify({ type: 'negative', message: t('adminManage.masterData.notifySaveError') });
+  } finally {
+    saving.value = false;
+  }
+}
+
 // Delete Confirmation
-function confirmDelete(type: 'room' | 'subRoom' | 'floor' | 'category' | 'subCategory', id: number, name: string) {
+function confirmDelete(
+  type:
+    | 'room'
+    | 'subRoom'
+    | 'floor'
+    | 'category'
+    | 'subCategory'
+    | 'summaryTemplate'
+    | 'summaryOption',
+  id: number,
+  name: string,
+) {
   $q.dialog({
     title: t('adminManage.masterData.confirmDeleteTitle'),
     message: t('adminManage.masterData.confirmDeleteMsg', { name }),
@@ -1118,6 +1856,8 @@ function confirmDelete(type: 'room' | 'subRoom' | 'floor' | 'category' | 'subCat
         else if (type === 'floor') await store.deleteFloor(id);
         else if (type === 'category') await store.deleteDefectCategory(id);
         else if (type === 'subCategory') await store.deleteDefectSubCategory(id);
+        else if (type === 'summaryTemplate') await store.deleteSummaryTemplate(id);
+        else if (type === 'summaryOption') await store.deleteSummaryTemplateOption(id);
 
         $q.notify({ type: 'positive', message: t('adminManage.masterData.notifyDeleteSuccess') });
       } catch (err: unknown) {
@@ -1183,6 +1923,77 @@ function confirmDelete(type: 'room' | 'subRoom' | 'floor' | 'category' | 'subCat
   --tone-dark: #e65100;
 }
 
+.theme-summary {
+  --tone: #2e7d32;
+  --tone-soft: #e8f5e9;
+  --tone-dark: #1b5e20;
+}
+
+.summary-drill-body :deep(.dialog-field-label) {
+  font-size: 13px;
+  font-weight: 600;
+  color: #55606e;
+  margin-bottom: 6px;
+}
+
+.summary-drill-body :deep(.q-field__control) {
+  border-radius: 12px;
+}
+
+.summary-inline-card {
+  background: #f8fafc;
+  border: 1px solid #ebeff4;
+  border-radius: 16px;
+  padding: 16px;
+}
+
+.summary-group-chip {
+  font-weight: 500;
+  padding: 4px 10px;
+}
+
+.summary-type-toggle {
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.summary-inline-submit-btn {
+  border-radius: 12px;
+  height: 44px;
+  font-weight: 600;
+}
+
+.summary-option-group-box {
+  border: 1px solid #eef0f4;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #ffffff;
+}
+
+.summary-option-group-head {
+  padding: 10px 14px;
+  background: #fafbfc;
+  border-bottom: 1px solid #eef0f4;
+  gap: 8px;
+}
+
+.summary-type-pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.summary-option-row {
+  padding: 10px 14px;
+}
+
+.summary-option-avatar {
+  min-width: 32px;
+  padding-right: 8px;
+}
+
 .tone-avatar {
   background: var(--tone-soft);
   color: var(--tone);
@@ -1214,14 +2025,16 @@ function confirmDelete(type: 'room' | 'subRoom' | 'floor' | 'category' | 'subCat
   min-width: 0;
 }
 
-/* มือถือ: การ์ด KPI ทั้งหมดอยู่แถวเดียวกัน จัดเนื้อหาเป็นแนวตั้งให้พอดีความกว้าง */
+/* มือถือ: การ์ด KPI 6 ใบแบ่งเป็น 3 คอลัมน์ x 2 แถว จัดเนื้อหาแนวตั้งให้อ่านง่ายไม่เบียดกัน */
 @media (max-width: 599.98px) {
   .kpi-row {
     --kpi-gap: 6px;
     margin-left: calc(-1 * var(--kpi-gap));
+    margin-top: calc(-1 * var(--kpi-gap));
   }
   .kpi-row > .kpi-col {
     padding-left: var(--kpi-gap);
+    padding-top: var(--kpi-gap);
   }
   .kpi-row .q-card__section {
     flex-direction: column;

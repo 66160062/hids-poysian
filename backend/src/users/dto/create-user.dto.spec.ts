@@ -4,7 +4,9 @@ import { UpdateUserDto } from './update-user.dto';
 
 describe('user DTO email normalization', () => {
   it('stores emails trimmed and lowercased on create', () => {
-    const dto = plainToInstance(CreateUserDto, { email: '  Somchai@Example.COM ' });
+    const dto = plainToInstance(CreateUserDto, {
+      email: '  Somchai@Example.COM ',
+    });
     expect(dto.email).toBe('somchai@example.com');
   });
 
