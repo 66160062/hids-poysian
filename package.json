@@ -1,0 +1,16 @@
+{
+  "name": "hids-poysian",
+  "version": "0.0.1",
+  "description": "Root workspace for git hooks and repo-wide checks. Not a build target; backend/ and Frontend/ install separately.",
+  "private": true,
+  "license": "UNLICENSED",
+  "scripts": {
+    "prepare": "husky",
+    "test:scripts": "node --test scripts/",
+    "check:migrations": "node scripts/check-entity-migrations.mjs"
+  },
+  "devDependencies": {
+    "husky": "^9.1.7",
+    "lint-staged": "^16.1.6"
+  }
+}

@@ -1,0 +1,39 @@
+#!/usr/bin/env sh
+set -e
+
+# ESLint on staged files, run from backend/ and Frontend/ (each has a .lintstagedrc.json).
+# The backend ratchet: errors already in backend/eslint-suppressions.json pass, new ones fail.
+npx lint-staged
+
+staged() {
+  git diff --cached --name-only --no-renames "$@"
+}
+
+# Backend: tsc whenever backend code or config is staged. ts-jest does not type-check across
+# files, so a spec that drifts from the types still passes its tests (fixed in caca3d6).
+backend_any=$(staged -- backend/src backend/test backend/package.json backend/package-lock.json 'backend/tsconfig*.json')
+backend_deleted=$(staged --diff-filter=D -- backend/src)
+backend_ts=$(staged --diff-filter=ACMR -- 'backend/src/*.ts')
+if [ -n "$backend_any" ]; then
+  (cd backend && npx tsc --noEmit -p tsconfig.json)
+  if [ -n "$backend_deleted" ] || [ -z "$backend_ts" ]; then
+    (cd backend && npx jest --ci --passWithNoTests)
+  else
+    (cd backend && echo "$backend_ts" | sed 's#^backend/##' | xargs npx jest --ci --passWithNoTests --findRelatedTests)
+  fi
+fi
+
+# Frontend: vue-tsc and the tests related to staged files.
+frontend_any=$(staged -- Frontend/src Frontend/package.json Frontend/package-lock.json 'Frontend/tsconfig*.json' Frontend/eslint.config.js Frontend/vitest.config.ts)
+frontend_src=$(staged --diff-filter=ACMR -- 'Frontend/src/*.ts' 'Frontend/src/*.vue')
+if [ -n "$frontend_any" ]; then
+  (cd Frontend && npx vue-tsc --noEmit)
+  if [ -n "$frontend_src" ]; then
+    (cd Frontend && echo "$frontend_src" | sed 's#^Frontend/##' | xargs npx vitest related --run --passWithNoTests)
+  fi
+fi
+
+# Repo scripts (the migration check) have their own tests.
+if [ -n "$(staged -- scripts)" ]; then
+  node --test scripts/
+fi
