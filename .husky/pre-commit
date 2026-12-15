@@ -35,5 +35,5 @@ fi
 
 # Repo scripts (the migration check) have their own tests.
 if [ -n "$(staged -- scripts)" ]; then
-  node --test scripts/
+  node --test "scripts/*.test.mjs"
 fi

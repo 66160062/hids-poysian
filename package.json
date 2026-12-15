@@ -6,7 +6,7 @@
   "license": "UNLICENSED",
   "scripts": {
     "prepare": "husky",
-    "test:scripts": "node --test scripts/",
+    "test:scripts": "node --test \"scripts/*.test.mjs\"",
     "check:migrations": "node scripts/check-entity-migrations.mjs"
   },
   "devDependencies": {

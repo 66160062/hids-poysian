@@ -68,5 +68,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-      - run: node --test scripts/
+      - run: node --test "scripts/*.test.mjs"
       - run: node scripts/check-entity-migrations.mjs "origin/${{ github.base_ref }}"

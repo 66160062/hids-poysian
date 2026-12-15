@@ -36,9 +36,6 @@
   "src/assignments/assignments.controller.spec.ts": {
     "@typescript-eslint/no-unused-vars": {
       "count": 4
-    },
-    "prettier/prettier": {
-      "count": 1
     }
   },
   "src/assignments/assignments.service.spec.ts": {
@@ -63,16 +60,6 @@
     },
     "@typescript-eslint/no-unused-vars": {
       "count": 1
-    }
-  },
-  "src/auth/auth.service.spec.ts": {
-    "prettier/prettier": {
-      "count": 1
-    }
-  },
-  "src/auth/auth.service.ts": {
-    "prettier/prettier": {
-      "count": 2
     }
   },
   "src/auth/inspector-self-or-admin.guard.ts": {
@@ -110,14 +97,6 @@
   "src/common/filters/typeorm-exception.filter.spec.ts": {
     "@typescript-eslint/no-unsafe-member-access": {
       "count": 1
-    },
-    "prettier/prettier": {
-      "count": 3
-    }
-  },
-  "src/common/filters/typeorm-exception.filter.ts": {
-    "prettier/prettier": {
-      "count": 9
     }
   },
   "src/construction-daily-reports/construction-daily-reports.service.ts": {
@@ -126,15 +105,7 @@
     }
   },
   "src/daily-reports/daily-reports.service.spec.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 2
-    },
     "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/daily-reports/dto/create-daily-report-round.dto.ts": {
-    "prettier/prettier": {
       "count": 1
     }
   },
@@ -144,9 +115,6 @@
     }
   },
   "src/defects/defects.service.spec.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 5
-    },
     "@typescript-eslint/no-unsafe-assignment": {
       "count": 3
     },
@@ -155,9 +123,6 @@
     },
     "@typescript-eslint/no-unsafe-return": {
       "count": 35
-    },
-    "prettier/prettier": {
-      "count": 6
     }
   },
   "src/defects/defects.service.ts": {
@@ -189,21 +154,6 @@
       "count": 1
     }
   },
-  "src/floor/floor.service.ts": {
-    "prettier/prettier": {
-      "count": 9
-    }
-  },
-  "src/house-plans/dto/create-house-plan.dto.ts": {
-    "prettier/prettier": {
-      "count": 1
-    }
-  },
-  "src/house-plans/dto/update-house-plan.dto.ts": {
-    "prettier/prettier": {
-      "count": 1
-    }
-  },
   "src/house-plans/house-plans.service.spec.ts": {
     "@typescript-eslint/no-unsafe-assignment": {
       "count": 1
@@ -213,14 +163,6 @@
     },
     "@typescript-eslint/require-await": {
       "count": 9
-    },
-    "prettier/prettier": {
-      "count": 1
-    }
-  },
-  "src/inspection-jobs/inspection-jobs.service.spec.ts": {
-    "prettier/prettier": {
-      "count": 6
     }
   },
   "src/inspection-jobs/inspection-jobs.service.ts": {
@@ -285,11 +227,6 @@
       "count": 4
     }
   },
-  "src/reports/reports.service.spec.ts": {
-    "prettier/prettier": {
-      "count": 1
-    }
-  },
   "src/rooms/rooms.service.spec.ts": {
     "@typescript-eslint/no-unsafe-return": {
       "count": 1
@@ -311,37 +248,14 @@
       "count": 1
     }
   },
-  "src/summary-template-options/summary-template-options.service.spec.ts": {
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 3
-    }
-  },
-  "src/summary-templates/summary-templates.service.spec.ts": {
-    "@typescript-eslint/no-unsafe-return": {
-      "count": 1
-    }
-  },
   "src/teams/teams.service.spec.ts": {
     "@typescript-eslint/no-unsafe-return": {
       "count": 3
     }
   },
-  "src/users/dto/create-user.dto.spec.ts": {
-    "prettier/prettier": {
-      "count": 1
-    }
-  },
   "src/users/users.service.spec.ts": {
     "@typescript-eslint/no-unsafe-return": {
       "count": 4
-    },
-    "prettier/prettier": {
-      "count": 4
-    }
-  },
-  "src/users/users.service.ts": {
-    "prettier/prettier": {
-      "count": 9
     }
   }
 }
