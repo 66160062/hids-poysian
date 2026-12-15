@@ -574,7 +574,11 @@
             <q-icon name="add_circle" class="q-mr-xs" />
             {{ t('adminManage.masterData.inlineFormTitle') }}
           </div>
-          <q-form class="row q-col-gutter-sm items-center" @submit="handleInlineAddSubCategory">
+          <q-form
+            ref="inlineSubCategoryFormRef"
+            class="row q-col-gutter-sm items-center"
+            @submit="handleInlineAddSubCategory"
+          >
             <div class="col-12 col-sm-10">
               <AdminMasterDataBilingualField
                 v-model:th="inlineSubCategoryForm.name"
@@ -796,7 +800,11 @@
                 {{ t('adminManage.masterData.summaryInlineFormTitle') }}
               </span>
             </div>
-            <q-form class="q-gutter-y-md" @submit="handleInlineAddSummaryOption">
+            <q-form
+              ref="inlineSummaryOptionFormRef"
+              class="q-gutter-y-md"
+              @submit="handleInlineAddSummaryOption"
+            >
               <div>
                 <div class="dialog-field-label">
                   {{ t('adminManage.masterData.summaryOptionGroupLabel') }}
@@ -1053,8 +1061,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onActivated, ref, watch } from 'vue';
-import { useQuasar } from 'quasar';
+import { computed, nextTick, onMounted, onActivated, ref, watch } from 'vue';
+import { useQuasar, type QForm } from 'quasar';
 import { useI18n } from 'vue-i18n';
 import IconBounceSpinner from 'src/components/IconBounceSpinner.vue';
 import AdminMasterDataCard from 'src/components/AdminMasterDataCard.vue';
@@ -1107,11 +1115,13 @@ const pageSummaryTemplates = ref(1);
 // Drill-down dialog state
 const showCategoryDrillDownDialog = ref(false);
 const selectedCategoryForDrillDown = ref<DefectCategory | null>(null);
+const inlineSubCategoryFormRef = ref<QForm | null>(null);
 const inlineSubCategoryForm = ref({ name: '', nameEn: '' });
 
 // Summary Template Drill-Down & Option states
 const showSummaryDrillDownDialog = ref(false);
 const selectedSummaryTemplateId = ref<number | null>(null);
+const inlineSummaryOptionFormRef = ref<QForm | null>(null);
 const inlineSummaryOptionForm = ref<{
   groupMode: string;
   newGroup: string;
@@ -1463,6 +1473,8 @@ async function handleInlineAddSubCategory() {
       categoryId: selectedCategoryForDrillDown.value.categoryId,
     });
     inlineSubCategoryForm.value = { name: '', nameEn: '' };
+    await nextTick();
+    inlineSubCategoryFormRef.value?.resetValidation();
     $q.notify({ type: 'positive', message: t('adminManage.masterData.notifyInlineAddSuccess') });
   } catch (err: unknown) {
     console.error(err);
@@ -1724,6 +1736,8 @@ async function handleInlineAddSummaryOption() {
       value: '',
       valueEn: '',
     };
+    await nextTick();
+    inlineSummaryOptionFormRef.value?.resetValidation();
     $q.notify({ type: 'positive', message: t('adminManage.masterData.notifySaveSummaryOptionAdd') });
   } catch (err: unknown) {
     console.error(err);
