@@ -11,6 +11,7 @@ import {
 import { SummaryTemplateOptionsService } from './summary-template-options.service';
 import { CreateSummaryTemplateOptionDto } from './dto/create-summary-template-option.dto';
 import { UpdateSummaryTemplateOptionDto } from './dto/update-summary-template-option.dto';
+import { ReorderSummaryTemplateOptionsDto } from './dto/reorder-summary-template-options.dto';
 import { ApiBearerAuth } from '@nestjs/swagger';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { AdminGuard } from 'src/auth/admin.guard';
@@ -41,6 +42,12 @@ export class SummaryTemplateOptionsController {
   @Get(':id')
   findOne(@Param('id') id: string) {
     return this.summaryTemplateOptionsService.findOne(+id);
+  }
+
+  @Patch('reorder')
+  @UseGuards(AdminGuard)
+  reorder(@Body() dto: ReorderSummaryTemplateOptionsDto) {
+    return this.summaryTemplateOptionsService.reorder(dto.ids);
   }
 
   @Patch(':id')

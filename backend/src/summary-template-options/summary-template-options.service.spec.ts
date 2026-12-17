@@ -95,8 +95,47 @@ describe('SummaryTemplateOptionsService', () => {
       group: null,
       groupEn: null,
       type: 'radio',
+      isActive: true,
+      sortOrder: 0,
       template: { templateId: 2 },
     });
+  });
+
+  it('updates isActive and sortOrder and reorders options sequentially', async () => {
+    optionsRepo.findOneOrFail.mockResolvedValue({
+      optionId: 9,
+      value: 'ดี',
+      group: null,
+      groupEn: null,
+      type: 'radio',
+      isActive: true,
+      sortOrder: 0,
+      template: { templateId: 2 },
+    });
+    optionsRepo.save.mockImplementation((value: unknown) => value);
+
+    await expect(
+      service.update(9, { isActive: false, sortOrder: 4 }),
+    ).resolves.toMatchObject({
+      optionId: 9,
+      isActive: false,
+      sortOrder: 4,
+    });
+
+    const update = jest.fn().mockResolvedValue({ affected: 1 });
+    (optionsRepo as Record<string, unknown>).update = update;
+
+    await expect(service.reorder([22, 11])).resolves.toEqual({ updated: 2 });
+    expect(update).toHaveBeenNthCalledWith(
+      1,
+      { optionId: 22 },
+      { sortOrder: 1 },
+    );
+    expect(update).toHaveBeenNthCalledWith(
+      2,
+      { optionId: 11 },
+      { sortOrder: 2 },
+    );
   });
 
   it('updates option fields and syncs sibling options in the same group when type or groupEn changes', async () => {

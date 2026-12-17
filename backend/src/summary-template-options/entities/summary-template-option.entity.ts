@@ -31,4 +31,10 @@ export class SummaryTemplateOption {
 
   @Column({ type: 'varchar', length: 255, nullable: true })
   groupEn!: string | null;
+
+  @Column({ type: 'boolean', default: true })
+  isActive!: boolean;
+
+  @Column({ type: 'int', default: 0 })
+  sortOrder!: number;
 }

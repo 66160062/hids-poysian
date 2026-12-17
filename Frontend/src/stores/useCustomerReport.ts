@@ -2,6 +2,7 @@ import { reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { api } from 'src/boot/axios'
 import { sortSummaryOptions } from 'src/utils/summaryOptionSort'
+import { localizedText } from 'src/composables/useLocalizedField'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 export interface ReportField {
@@ -26,14 +27,18 @@ export interface ReportSection {
 interface SummaryOptionResponse {
   optionId: number
   value: string
-  group?: string
+  valueEn?: string | null
+  group?: string | null
+  groupEn?: string | null
   type: string
 }
 
 interface SummaryTemplateResponse {
   templateId: number
   category: string
+  categoryEn?: string | null
   label: string
+  labelEn?: string | null
   options: SummaryOptionResponse[]
 }
 
@@ -82,7 +87,7 @@ export function useReport() {
         ),
       ])
 
-      const sectionsMap = new Map<string, ReportItem[]>()
+      const sectionsMap = new Map<string, { title: string; items: ReportItem[] }>()
 
       for (const template of templates) {
         const groups = new Map<string, SummaryOptionResponse[]>()
@@ -116,7 +121,7 @@ export function useReport() {
           )
           const selectedValues = opts
             .filter((o) => selectedOptionIds.has(o.optionId))
-            .map((o) => o.value)
+            .map((o) => localizedText(o.value, o.valueEn))
           const customMatch = templateCustomItems.find(
             (i) => (i.customGroup || template.label) === groupName,
           )
@@ -124,10 +129,14 @@ export function useReport() {
             selectedValues.push(customMatch.customValue)
           }
 
+          const groupDisplayLabel = opts[0]?.group
+            ? localizedText(opts[0].group, opts.find((o) => o.groupEn)?.groupEn)
+            : localizedText(template.label, template.labelEn)
+
           fields.push({
-            ...(showLabel ? { label: groupName } : {}),
+            ...(showLabel ? { label: groupDisplayLabel } : {}),
             type,
-            options: opts.map((o) => o.value),
+            options: opts.map((o) => localizedText(o.value, o.valueEn)),
             ...(type === 'checkbox'
               ? { selected: selectedValues }
               : selectedValues[0] !== undefined
@@ -141,14 +150,21 @@ export function useReport() {
           fields.push({ label: t('stores.customerReport.note'), type: 'textarea', value: note })
         }
 
-        if (!sectionsMap.has(template.category)) sectionsMap.set(template.category, [])
-        sectionsMap.get(template.category)!.push({ heading: template.label, fields })
+        const existingSection = sectionsMap.get(template.category)
+        if (!existingSection) {
+          sectionsMap.set(template.category, {
+            title: localizedText(template.category, template.categoryEn),
+            items: [{ heading: localizedText(template.label, template.labelEn), fields }],
+          })
+        } else {
+          existingSection.items.push({
+            heading: localizedText(template.label, template.labelEn),
+            fields,
+          })
+        }
       }
 
-      const sections = Array.from(sectionsMap.entries()).map(([title, sectionItems]) => ({
-        title,
-        items: sectionItems,
-      }))
+      const sections = Array.from(sectionsMap.values())
       reportSections.splice(0, reportSections.length, ...sections)
     } finally {
       isLoading.value = false
