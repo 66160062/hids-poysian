@@ -3,32 +3,42 @@
     flat
     bordered
     class="rounded-borders bg-white q-mb-sm cursor-pointer q-hoverable"
+    :class="{ 'card--subroom': isSubRoomCard }"
     v-ripple
     @click="$emit('clickCard', groupedData)"
   >
     <q-card-section class="q-pb-none">
-      <div class="row items-start justify-between">
-        <div class="row items-center q-gutter-x-xs">
-          <q-badge
-            v-if="groupedData.orderIndex"
-            color="primary"
-            text-color="white"
-            class="text-weight-bold"
-            style="border-radius: 4px; font-size: 11px; padding: 2px 6px"
-          >
-            #{{ groupedData.orderIndex }}
-          </q-badge>
-          <div class="text-subtitle1 text-weight-bold text-primary">
-            {{ groupedData.roomName }}
+      <div class="row items-start justify-between no-wrap q-gutter-x-sm">
+        <div class="col" style="min-width: 0">
+          <div class="row items-center q-gutter-x-xs">
+            <q-badge
+              v-if="groupedData.orderIndex"
+              color="primary"
+              text-color="white"
+              class="text-weight-bold"
+              style="border-radius: 4px; font-size: 11px; padding: 2px 6px"
+            >
+              #{{ groupedData.orderIndex }}
+            </q-badge>
+            <div class="text-subtitle1 text-weight-bold text-primary">
+              {{ primaryTitle }}
+            </div>
+            <div class="text-body2 text-primary">{{ t('components.inspectionItemCard.itemsCount', { n: groupedData.totalItems }) }}</div>
           </div>
-          <div class="text-body2 text-primary">{{ t('components.inspectionItemCard.itemsCount', { n: groupedData.totalItems }) }}</div>
+
+          <div v-if="isSubRoomCard" class="q-mt-xs">
+            <q-badge class="parent-room-badge">
+              <q-icon name="meeting_room" size="13px" class="q-mr-xs" />
+              <span>{{ groupedData.roomType }}</span>
+            </q-badge>
+          </div>
         </div>
 
         <q-badge
           v-if="groupedData.floorLabel"
           outline
           color="grey-5"
-          class="text-grey-8 q-py-xs q-px-sm rounded-borders"
+          class="text-grey-8 q-py-xs q-px-sm rounded-borders shrink-0"
         >
           {{ groupedData.floorLabel }}
         </q-badge>
@@ -36,11 +46,7 @@
     </q-card-section>
 
     <q-card-section class="q-py-sm">
-      <div class="row items-center justify-between text-caption">
-        <div class="text-grey-8">
-          {{ groupedData.roomType }}
-        </div>
-
+      <div class="row items-center justify-end text-caption">
         <div class="row items-center q-gutter-x-sm">
           <div class="row items-center text-green">
             <q-icon name="check_circle" size="14px" class="q-mr-xs" />
@@ -79,8 +85,10 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useLocalizedField } from 'src/composables/useLocalizedField';
 
 const { t } = useI18n();
+const { pickLocalized } = useLocalizedField();
 
 const props = defineProps({
   groupedData: {
@@ -99,6 +107,20 @@ const props = defineProps({
 
 defineEmits(['clickCard']);
 
+const isSubRoomCard = computed(() =>
+  Boolean(props.groupedData.subRoomId && props.groupedData.roomType),
+);
+
+const primaryTitle = computed(() => {
+  if (isSubRoomCard.value) {
+    return (
+      pickLocalized(props.groupedData.subRoomName, props.groupedData.subRoomNameEn) ||
+      props.groupedData.roomName
+    );
+  }
+  return props.groupedData.roomName;
+});
+
 const passPercentage = computed(() => {
   const total = props.groupedData.passCount + props.groupedData.failCount;
   if (total === 0) return 0;
@@ -115,6 +137,25 @@ const failPercentage = computed(() => {
 <style scoped>
 .rounded-borders {
   border-radius: 8px;
+}
+
+.shrink-0 {
+  flex-shrink: 0;
+}
+
+.card--subroom {
+  border-left: 4px solid #1976d2;
+}
+
+.parent-room-badge {
+  display: inline-flex;
+  align-items: center;
+  background-color: #e3f2fd;
+  color: #1565c0;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 6px;
 }
 
 .custom-progress-bar {
