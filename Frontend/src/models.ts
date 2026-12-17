@@ -143,6 +143,8 @@ export interface SummaryTemplateOption {
   group: string;
   groupEn?: string | null;
   type: string;
+  isActive?: boolean;
+  sortOrder?: number;
 }
 
 export interface SummaryTemplate {
@@ -151,6 +153,8 @@ export interface SummaryTemplate {
   categoryEn?: string | null;
   label: string;
   labelEn?: string | null;
+  isActive?: boolean;
+  sortOrder?: number;
   options: SummaryTemplateOption[];
 }
 

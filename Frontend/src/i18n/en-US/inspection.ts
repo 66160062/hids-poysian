@@ -112,6 +112,7 @@ export default {
     otherCustomOption: 'Other (specify)',
     customBreakerPlaceholder: 'Enter size e.g. 50, 63, 30(100)',
     ampUnit: 'Amps',
+    inactiveBadge: 'Inactive',
   },
   verify: {
     title: 'Verify Repair Work',

@@ -36,6 +36,8 @@ export class SummaryTemplateOptionsService {
       group: normalizeNullableText(dto.group),
       groupEn: normalizeNullableText(dto.groupEn),
       type: dto.type ?? 'radio',
+      isActive: dto.isActive ?? true,
+      sortOrder: dto.sortOrder ?? 0,
     });
     return this.optionsRepo.save(option);
   }
@@ -43,7 +45,7 @@ export class SummaryTemplateOptionsService {
   findAll() {
     return this.optionsRepo.find({
       relations: ['template'],
-      order: { optionId: 'ASC' },
+      order: { sortOrder: 'ASC', optionId: 'ASC' },
     });
   }
 
@@ -82,6 +84,12 @@ export class SummaryTemplateOptionsService {
     if (dto.type !== undefined) {
       option.type = dto.type;
     }
+    if (dto.isActive !== undefined) {
+      option.isActive = dto.isActive;
+    }
+    if (dto.sortOrder !== undefined) {
+      option.sortOrder = dto.sortOrder;
+    }
 
     const saved = await this.optionsRepo.save(option);
 
@@ -111,6 +119,36 @@ export class SummaryTemplateOptionsService {
     }
 
     return saved;
+  }
+
+  async reorder(ids: number[]) {
+    if (ids.length === 0) return { updated: 0 };
+
+    const updateOne = async (
+      runUpdate: (optionId: number, sortOrder: number) => Promise<unknown>,
+    ) => {
+      for (let i = 0; i < ids.length; i += 1) {
+        await runUpdate(ids[i], i + 1);
+      }
+      return { updated: ids.length };
+    };
+
+    if (this.optionsRepo.manager?.transaction) {
+      return this.optionsRepo.manager.transaction((manager) =>
+        updateOne((optionId, sortOrder) =>
+          manager
+            .createQueryBuilder()
+            .update(SummaryTemplateOption)
+            .set({ sortOrder })
+            .where('option_id = :optionId', { optionId })
+            .execute(),
+        ),
+      );
+    }
+
+    return updateOne((optionId, sortOrder) =>
+      this.optionsRepo.update({ optionId }, { sortOrder }),
+    );
   }
 
   async remove(id: number) {

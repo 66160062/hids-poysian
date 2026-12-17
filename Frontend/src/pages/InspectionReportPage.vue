@@ -60,7 +60,7 @@
             <template v-slot:header>
               <q-item-section>
                 <div class="text-primary text-weight-bold" style="font-size: 15px">
-                  {{ cat.category }}
+                  {{ pickLocalized(cat.category, cat.categoryEn) }}
                 </div>
               </q-item-section>
               <q-item-section side>
@@ -116,8 +116,16 @@
                       size="18px"
                     />
                     <div class="text-weight-bold" style="font-size: 14px">
-                      {{ template.label }}
+                      {{ pickLocalized(template.label, template.labelEn) }}
                     </div>
+                    <q-badge
+                      v-if="template.isActive === false"
+                      color="grey-3"
+                      text-color="grey-8"
+                      class="q-ml-xs"
+                    >
+                      {{ t('inspection.report.inactiveBadge') }}
+                    </q-badge>
                     <q-space />
                     <q-btn
                       v-if="!isLocked && hasTemplateAnswers(template.templateId)"
@@ -142,14 +150,16 @@
                     :key="groupName"
                     class="q-mb-sm"
                   >
-                    <div class="text-grey-7 text-caption q-mb-xs">{{ groupLabel(groupName) }}</div>
+                    <div class="text-grey-7 text-caption q-mb-xs">
+                      {{ groupLabel(groupName, options) }}
+                    </div>
 
                     <!-- Checkbox -->
                     <div v-if="options[0]?.type === 'checkbox'" class="row q-gutter-sm">
                       <q-checkbox
                         v-for="opt in options"
                         :key="opt.optionId"
-                        :label="opt.value"
+                        :label="optionDisplayLabel(opt)"
                         :model-value="isSelected(template.templateId, opt.optionId)"
                         :disable="isLocked"
                         @update:model-value="toggleOption(template.templateId, opt.optionId)"
@@ -377,11 +387,13 @@ import { useQuasar } from 'quasar';
 import { api } from 'src/boot/axios';
 import { useRoundLock } from 'src/composables/useRoundLock';
 import { createIconSpinner } from 'src/composables/useIconSpinner';
+import { useLocalizedField } from 'src/composables/useLocalizedField';
 import ConfirmActionDialog from 'src/components/ConfirmActionDialog.vue';
 import { sortSummaryOptions } from 'src/utils/summaryOptionSort';
 import type { InspectionSummaryItem, SummaryTemplate, SummaryTemplateOption } from 'src/models';
 
 const { t } = useI18n();
+const { pickLocalized } = useLocalizedField();
 const route = useRoute();
 const router = useRouter();
 const $q = useQuasar();
@@ -394,6 +406,8 @@ const templates = ref<SummaryTemplate[]>([]);
 const selectedOptions = ref<Record<string, number[]>>({});
 const customValues = ref<Record<string, string>>({});
 const detailValues = ref<Record<number, string>>({});
+const initialAnsweredTemplateIds = ref<Set<number>>(new Set());
+const initialSelectedOptionIds = ref<Set<number>>(new Set());
 
 const ANSWER_SAVE_DELAY_MS = 400;
 const NOTE_SAVE_DELAY_MS = 1000;
@@ -422,7 +436,7 @@ function stripAmpUnitForEdit(saved: string): string {
 }
 
 function radioOptionsFor(groupName: string, options: SummaryTemplateOption[]) {
-  const base = options.map((o) => ({ label: o.value, value: o.optionId }));
+  const base = options.map((o) => ({ label: optionDisplayLabel(o), value: o.optionId }));
   if (allowsCustomInput(groupName)) {
     base.push({ label: t('inspection.report.otherCustomOption'), value: CUSTOM_OPTION_SENTINEL });
   }
@@ -615,10 +629,13 @@ async function fetchSummaryItems() {
   customValues.value = {};
   detailValues.value = {};
   photos.value = {};
+  const loadedTemplateIds = new Set<number>();
+  const loadedOptionIds = new Set<number>();
 
   res.data.forEach((item: InspectionSummaryItem) => {
     const opt = item.option;
     const templateId = item.template.templateId;
+    loadedTemplateIds.add(templateId);
 
     if (item.photoUrl) {
       if (!photos.value[templateId]) photos.value[templateId] = [];
@@ -640,6 +657,7 @@ async function fetchSummaryItems() {
     }
 
     if (!opt) return;
+    loadedOptionIds.add(opt.optionId);
 
     if (opt.type === 'checkbox') {
       const key = String(templateId);
@@ -653,13 +671,60 @@ async function fetchSummaryItems() {
 
     if (item.detailValue) detailValues.value[templateId] = item.detailValue;
   });
+
+  initialAnsweredTemplateIds.value = loadedTemplateIds;
+  initialSelectedOptionIds.value = loadedOptionIds;
 }
 
+function isOptionSelectedInRound(templateId: number, optionId: number): boolean {
+  if (selectedOptions.value[String(templateId)]?.includes(optionId)) return true;
+  return Object.entries(selectedOptions.value).some(
+    ([key, vals]) => key.startsWith(`${templateId}-`) && vals.includes(optionId),
+  );
+}
+
+// ซ่อนหัวข้อ/ตัวเลือกที่ปิดใช้งาน (isActive === false) และหัวข้อที่ยังไม่มีตัวเลือกที่เปิดใช้งาน
+// ยกเว้นรายการที่รอบตรวจนี้เคยตอบหรือมีรูปเดิมไว้แล้ว เพื่อไม่ให้ข้อมูลเก่าหายตอน autosave
+const visibleTemplates = computed<SummaryTemplate[]>(() => {
+  const result: SummaryTemplate[] = [];
+  for (const tpl of templates.value) {
+    const visibleOptions = (tpl.options ?? []).filter(
+      (opt) =>
+        opt.isActive !== false ||
+        initialSelectedOptionIds.value.has(opt.optionId) ||
+        isOptionSelectedInRound(tpl.templateId, opt.optionId),
+    );
+    const hasExistingData =
+      initialAnsweredTemplateIds.value.has(tpl.templateId) ||
+      hasTemplateAnswers(tpl.templateId) ||
+      photosOf(tpl.templateId).length > 0;
+
+    if ((tpl.isActive !== false && visibleOptions.length > 0) || hasExistingData) {
+      result.push({
+        ...tpl,
+        options: visibleOptions,
+      });
+    }
+  }
+  return result;
+});
+
 const groupedTemplates = computed(() => {
-  const groups: Record<string, { category: string; templates: SummaryTemplate[] }> = {};
-  templates.value.forEach((t) => {
-    if (!groups[t.category]) groups[t.category] = { category: t.category, templates: [] };
-    groups[t.category]?.templates.push(t);
+  const groups: Record<
+    string,
+    { category: string; categoryEn: string | null; templates: SummaryTemplate[] }
+  > = {};
+  visibleTemplates.value.forEach((tpl) => {
+    if (!groups[tpl.category]) {
+      groups[tpl.category] = {
+        category: tpl.category,
+        categoryEn: tpl.categoryEn ?? null,
+        templates: [],
+      };
+    } else if (!groups[tpl.category]!.categoryEn && tpl.categoryEn) {
+      groups[tpl.category]!.categoryEn = tpl.categoryEn;
+    }
+    groups[tpl.category]?.templates.push(tpl);
   });
   return Object.values(groups);
 });
@@ -675,8 +740,15 @@ function groupOptions(template: SummaryTemplate) {
   return groups;
 }
 
-function groupLabel(groupKey: string) {
-  return groupKey === GENERAL_GROUP_KEY ? t('inspection.report.generalGroup') : groupKey;
+function groupLabel(groupKey: string, options: SummaryTemplateOption[]) {
+  if (groupKey === GENERAL_GROUP_KEY) return t('inspection.report.generalGroup');
+  const groupEn = options.find((o) => o.groupEn)?.groupEn;
+  return pickLocalized(groupKey, groupEn);
+}
+
+function optionDisplayLabel(opt: SummaryTemplateOption) {
+  const label = pickLocalized(opt.value, opt.valueEn);
+  return opt.isActive === false ? `${label} (${t('inspection.report.inactiveBadge')})` : label;
 }
 
 function isSelected(templateId: number, optionId: number) {
@@ -688,9 +760,11 @@ function getSelected(templateId: number, group: string) {
   return selectedOptions.value[key]?.[0] ?? null;
 }
 
-// ครบ = ทุกกลุ่มในหัวข้อถูกติ้ก (radio เลือกแล้ว 1 ตัว, checkbox ติ้กอย่างน้อย 1 ตัวในกลุ่มนั้น)
+// ครบ = มีกลุ่มตัวเลือกอย่างน้อย 1 กลุ่ม และทุกกลุ่มในหัวข้อถูกติ้ก
 function isTemplateAnswered(template: SummaryTemplate) {
-  return Object.entries(groupOptions(template)).every(([groupName, options]) => {
+  const entries = Object.entries(groupOptions(template));
+  if (entries.length === 0) return false;
+  return entries.every(([groupName, options]) => {
     if (options[0]?.type === 'checkbox') {
       return options.some((o) => isSelected(template.templateId, o.optionId));
     }
@@ -703,8 +777,8 @@ function isTemplateAnswered(template: SummaryTemplate) {
   });
 }
 
-const totalOptions = computed(() => templates.value.length);
-const answeredCount = computed(() => templates.value.filter(isTemplateAnswered).length);
+const totalOptions = computed(() => visibleTemplates.value.length);
+const answeredCount = computed(() => visibleTemplates.value.filter(isTemplateAnswered).length);
 
 function toggleOption(templateId: number, optionId: number) {
   const key = String(templateId);
@@ -901,20 +975,20 @@ function retryPendingSaves() {
 // หัวข้อที่ไม่มีทั้งตัวเลือกและรูปเลย = ไม่ขึ้นในรายงาน (หมายเหตุอย่างเดียวโดยไม่เลือกตัวเลือก backend ไม่เก็บ)
 const unansweredCount = computed(
   () =>
-    templates.value.filter(
+    visibleTemplates.value.filter(
       (t) => !hasSelectedOptions(t.templateId) && photosOf(t.templateId).length === 0,
     ).length,
 );
 
 const submitBlockedReason = computed(() => {
-  if (templates.value.length === 0) return '';
+  if (visibleTemplates.value.length === 0) return '';
   if (uploadingCount.value > 0) return t('inspection.report.waitForUploads');
   if (failedUploadCount.value > 0) return t('inspection.report.fixFailedUploads');
   return '';
 });
 
 const canSubmit = computed(
-  () => !isLocked.value && templates.value.length > 0 && submitBlockedReason.value === '',
+  () => !isLocked.value && visibleTemplates.value.length > 0 && submitBlockedReason.value === '',
 );
 
 async function executeSaveAll() {

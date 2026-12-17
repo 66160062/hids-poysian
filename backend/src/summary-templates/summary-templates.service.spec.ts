@@ -63,7 +63,11 @@ describe('SummaryTemplatesService', () => {
 
     expect(templatesRepo.find).toHaveBeenCalledWith({
       relations: ['options'],
-      order: { templateId: 'ASC', options: { optionId: 'ASC' } },
+      order: {
+        sortOrder: 'ASC',
+        templateId: 'ASC',
+        options: { sortOrder: 'ASC', optionId: 'ASC' },
+      },
     });
     expect(result[0].options.map((o) => o.value)).toEqual([
       'เหนือ',
@@ -109,23 +113,72 @@ describe('SummaryTemplatesService', () => {
     ]);
   });
 
-  it('updates trimmed fields onto the loaded template before saving', async () => {
+  it('respects explicit sortOrder on options before house direction fallback', async () => {
+    templatesRepo.find.mockResolvedValue([
+      {
+        templateId: 1,
+        label: 'ทิศทางของบ้าน',
+        options: [
+          { optionId: 1, value: 'เหนือ', sortOrder: 2 },
+          { optionId: 2, value: 'ใต้', sortOrder: 1 },
+        ],
+      },
+    ]);
+
+    const result = await service.findAll();
+
+    expect(result[0].options.map((o) => o.value)).toEqual(['ใต้', 'เหนือ']);
+  });
+
+  it('updates trimmed fields, isActive, and sortOrder onto the loaded template before saving', async () => {
     templatesRepo.findOneByOrFail.mockResolvedValue({
       templateId: 4,
       category: 'เดิม',
       label: 'เดิม',
       categoryEn: null,
       labelEn: null,
+      isActive: true,
+      sortOrder: 0,
     });
     templatesRepo.save.mockImplementation((value: unknown) => value);
 
     await expect(
-      service.update(4, { label: '  ใหม่  ', labelEn: ' New ' }),
+      service.update(4, {
+        label: '  ใหม่  ',
+        labelEn: ' New ',
+        isActive: false,
+        sortOrder: 3,
+      }),
     ).resolves.toMatchObject({
       templateId: 4,
       label: 'ใหม่',
       labelEn: 'New',
+      isActive: false,
+      sortOrder: 3,
     });
+  });
+
+  it('reorders templates sequentially starting from 1', async () => {
+    const update = jest.fn().mockResolvedValue({ affected: 1 });
+    (templatesRepo as Record<string, unknown>).update = update;
+
+    await expect(service.reorder([10, 5, 8])).resolves.toEqual({ updated: 3 });
+
+    expect(update).toHaveBeenNthCalledWith(
+      1,
+      { templateId: 10 },
+      { sortOrder: 1 },
+    );
+    expect(update).toHaveBeenNthCalledWith(
+      2,
+      { templateId: 5 },
+      { sortOrder: 2 },
+    );
+    expect(update).toHaveBeenNthCalledWith(
+      3,
+      { templateId: 8 },
+      { sortOrder: 3 },
+    );
   });
 
   it('hard-removes a template once loaded', async () => {

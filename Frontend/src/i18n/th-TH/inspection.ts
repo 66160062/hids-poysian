@@ -112,6 +112,7 @@ export default {
     otherCustomOption: 'อื่นๆ (ระบุขนาดเอง)',
     customBreakerPlaceholder: 'ระบุขนาด เช่น 50, 63, 30(100)',
     ampUnit: 'แอมป์',
+    inactiveBadge: 'ปิดใช้งานแล้ว',
   },
   verify: {
     title: 'ตรวจสอบงานซ่อม',

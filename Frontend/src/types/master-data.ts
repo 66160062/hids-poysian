@@ -92,6 +92,8 @@ export interface SummaryTemplateOptionMaster {
   group?: string | null;
   groupEn?: string | null;
   type: string;
+  isActive?: boolean;
+  sortOrder?: number;
 }
 
 export interface SummaryTemplateMaster {
@@ -100,6 +102,8 @@ export interface SummaryTemplateMaster {
   categoryEn?: string | null;
   label: string;
   labelEn?: string | null;
+  isActive?: boolean;
+  sortOrder?: number;
   options: SummaryTemplateOptionMaster[];
 }
 
@@ -108,6 +112,8 @@ export interface CreateSummaryTemplateDto {
   categoryEn?: string;
   label: string;
   labelEn?: string;
+  isActive?: boolean;
+  sortOrder?: number;
 }
 
 export interface UpdateSummaryTemplateDto {
@@ -115,6 +121,8 @@ export interface UpdateSummaryTemplateDto {
   categoryEn?: string;
   label?: string;
   labelEn?: string;
+  isActive?: boolean;
+  sortOrder?: number;
 }
 
 export interface CreateSummaryTemplateOptionDto {
@@ -124,6 +132,8 @@ export interface CreateSummaryTemplateOptionDto {
   group?: string;
   groupEn?: string;
   type?: 'radio' | 'checkbox';
+  isActive?: boolean;
+  sortOrder?: number;
 }
 
 export interface UpdateSummaryTemplateOptionDto {
@@ -133,5 +143,7 @@ export interface UpdateSummaryTemplateOptionDto {
   group?: string;
   groupEn?: string;
   type?: 'radio' | 'checkbox';
+  isActive?: boolean;
+  sortOrder?: number;
 }
 

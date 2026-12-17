@@ -62,7 +62,15 @@ const sortTemplateOptions = (template: SummaryTemplate): SummaryTemplate => {
       );
     }
 
-    if (template.label?.trim() === 'ทิศทางของบ้าน') {
+    const orderA = a.sortOrder ?? 0;
+    const orderB = b.sortOrder ?? 0;
+    if (orderA !== orderB) return orderA - orderB;
+
+    if (
+      orderA === 0 &&
+      orderB === 0 &&
+      template.label?.trim() === 'ทิศทางของบ้าน'
+    ) {
       const rankA = HOUSE_DIRECTION_ORDER.get(a.value?.trim() ?? '');
       const rankB = HOUSE_DIRECTION_ORDER.get(b.value?.trim() ?? '');
       if (rankA !== undefined && rankB !== undefined) return rankA - rankB;
@@ -100,6 +108,8 @@ export class SummaryTemplatesService {
       label: dto.label.trim(),
       categoryEn: normalizeNullableText(dto.categoryEn),
       labelEn: normalizeNullableText(dto.labelEn),
+      isActive: dto.isActive ?? true,
+      sortOrder: dto.sortOrder ?? 0,
     });
     return this.templatesRepo.save(template);
   }
@@ -107,7 +117,11 @@ export class SummaryTemplatesService {
   async findAll() {
     const templates = await this.templatesRepo.find({
       relations: ['options'],
-      order: { templateId: 'ASC', options: { optionId: 'ASC' } },
+      order: {
+        sortOrder: 'ASC',
+        templateId: 'ASC',
+        options: { sortOrder: 'ASC', optionId: 'ASC' },
+      },
     });
     return Array.isArray(templates)
       ? templates.map(sortTemplateOptions)
@@ -118,7 +132,7 @@ export class SummaryTemplatesService {
     const template = await this.templatesRepo.findOneOrFail({
       where: { templateId: id },
       relations: ['options'],
-      order: { options: { optionId: 'ASC' } },
+      order: { options: { sortOrder: 'ASC', optionId: 'ASC' } },
     });
     return sortTemplateOptions(template);
   }
@@ -139,7 +153,43 @@ export class SummaryTemplatesService {
     if (dto.labelEn !== undefined) {
       template.labelEn = normalizeNullableText(dto.labelEn);
     }
+    if (dto.isActive !== undefined) {
+      template.isActive = dto.isActive;
+    }
+    if (dto.sortOrder !== undefined) {
+      template.sortOrder = dto.sortOrder;
+    }
     return this.templatesRepo.save(template);
+  }
+
+  async reorder(ids: number[]) {
+    if (ids.length === 0) return { updated: 0 };
+
+    const updateOne = async (
+      runUpdate: (templateId: number, sortOrder: number) => Promise<unknown>,
+    ) => {
+      for (let i = 0; i < ids.length; i += 1) {
+        await runUpdate(ids[i], i + 1);
+      }
+      return { updated: ids.length };
+    };
+
+    if (this.templatesRepo.manager?.transaction) {
+      return this.templatesRepo.manager.transaction((manager) =>
+        updateOne((templateId, sortOrder) =>
+          manager
+            .createQueryBuilder()
+            .update(SummaryTemplate)
+            .set({ sortOrder })
+            .where('template_id = :templateId', { templateId })
+            .execute(),
+        ),
+      );
+    }
+
+    return updateOne((templateId, sortOrder) =>
+      this.templatesRepo.update({ templateId }, { sortOrder }),
+    );
   }
 
   async remove(id: number) {

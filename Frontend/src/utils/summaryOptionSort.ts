@@ -22,6 +22,7 @@ export interface SortableSummaryOption {
   optionId: number;
   value: string;
   group?: string | null;
+  sortOrder?: number;
 }
 
 // จัดเรียงตัวเลือกแบบ 2 ชั้น: ล็อกลำดับกลุ่มตาม MIN(optionId) ของกลุ่ม + เรียงตัวเลือกตัวเลขจากน้อยไปมากภายในกลุ่ม
@@ -52,7 +53,11 @@ export function sortSummaryOptions<T extends SortableSummaryOption>(
       );
     }
 
-    if (isHouseDirection) {
+    const orderA = a.sortOrder ?? 0;
+    const orderB = b.sortOrder ?? 0;
+    if (orderA !== orderB) return orderA - orderB;
+
+    if (orderA === 0 && orderB === 0 && isHouseDirection) {
       const rankA = HOUSE_DIRECTION_ORDER.get(a.value?.trim() ?? '');
       const rankB = HOUSE_DIRECTION_ORDER.get(b.value?.trim() ?? '');
       if (rankA !== undefined && rankB !== undefined) return rankA - rankB;

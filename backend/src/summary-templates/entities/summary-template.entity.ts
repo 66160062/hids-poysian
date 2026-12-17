@@ -19,6 +19,12 @@ export class SummaryTemplate {
   @Column({ type: 'varchar', length: 255, nullable: true })
   labelEn!: string | null;
 
+  @Column({ type: 'boolean', default: true })
+  isActive!: boolean;
+
+  @Column({ type: 'int', default: 0 })
+  sortOrder!: number;
+
   @OneToMany(() => SummaryTemplateOption, (option) => option.template)
   options!: SummaryTemplateOption[];
 }

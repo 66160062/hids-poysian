@@ -244,6 +244,16 @@ export const useMasterDataStore = defineStore('masterData', () => {
     await fetchSummaryTemplates();
   };
 
+  const reorderSummaryTemplates = async (ids: number[]) => {
+    await api.patch('/summary-templates/reorder', { ids });
+    await fetchSummaryTemplates();
+  };
+
+  const reorderSummaryTemplateOptions = async (ids: number[]) => {
+    await api.patch('/summary-template-options/reorder', { ids });
+    await fetchSummaryTemplates();
+  };
+
   // Helper to fetch all master data at once
   const fetchAll = async () => {
     loading.value = true;
@@ -302,6 +312,8 @@ export const useMasterDataStore = defineStore('masterData', () => {
     createSummaryTemplateOption,
     updateSummaryTemplateOption,
     deleteSummaryTemplateOption,
+    reorderSummaryTemplates,
+    reorderSummaryTemplateOptions,
 
     fetchAll,
   };

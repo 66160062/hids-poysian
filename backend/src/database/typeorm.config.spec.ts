@@ -3,6 +3,7 @@ import { buildTypeOrmOptions, ENTITIES, MIGRATIONS } from './typeorm.config';
 import { AddFeedbackBatch202612Schema1764576000000 } from './migrations/1764576000000-AddFeedbackBatch202612Schema';
 import { AddForeignKeyIndexes1764576001000 } from './migrations/1764576001000-AddForeignKeyIndexes';
 import { AddSummaryItemCustomValue1764576002000 } from './migrations/1764576002000-AddSummaryItemCustomValue';
+import { AddSummaryTemplateActiveAndOrder1764576003000 } from './migrations/1764576003000-AddSummaryTemplateActiveAndOrder';
 
 const makeEnvGetter =
   (env: Record<string, string | undefined>) =>
@@ -143,12 +144,14 @@ describe('buildTypeOrmOptions', () => {
         AddFeedbackBatch202612Schema1764576000000,
         AddForeignKeyIndexes1764576001000,
         AddSummaryItemCustomValue1764576002000,
+        AddSummaryTemplateActiveAndOrder1764576003000,
       ]),
     );
     expect(MIGRATIONS).toEqual([
       AddFeedbackBatch202612Schema1764576000000,
       AddForeignKeyIndexes1764576001000,
       AddSummaryItemCustomValue1764576002000,
+      AddSummaryTemplateActiveAndOrder1764576003000,
     ]);
   });
 });
