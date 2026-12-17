@@ -11,6 +11,7 @@ import {
   getFloorGroupKey,
   getRoomGroupKey,
   getSeverityGroupKey,
+  sortRoomGroupsByParent,
 } from 'src/utils/defectGrouping';
 
 // ── Optimistic save/edit sync tracking ──────────────────────
@@ -342,6 +343,10 @@ export const useInspectionStore = defineStore('inspection', () => {
     }
 
     const groups = [...map.values()];
+    if (mode === 'room_type') {
+      return sortRoomGroupsByParent(groups, sortOrder.value);
+    }
+
     groups.sort((a, b) => {
       const orderA = a.orderIndex ?? Infinity;
       const orderB = b.orderIndex ?? Infinity;

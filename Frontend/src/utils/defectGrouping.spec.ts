@@ -6,6 +6,8 @@ import {
   getRoomGroupKey,
   getSeverityGroupKey,
   getSpaceKey,
+  sortRoomGroupsByParent,
+  type SortableRoomGroup,
   type SpaceLocationLike,
 } from './defectGrouping';
 
@@ -72,5 +74,58 @@ describe('defectGrouping', () => {
     expect(getFloorGroupKey({ floor: null })).toBe('floor__0');
     expect(getSeverityGroupKey('Major')).toBe('severity__Major');
     expect(getSeverityGroupKey(null)).toBe('severity__unknown');
+  });
+
+  describe('sortRoomGroupsByParent', () => {
+    interface TestGroup extends SortableRoomGroup {
+      id: string;
+    }
+
+    it('keeps sub-rooms directly beneath their parent room while respecting desc/asc cluster order', () => {
+      const items: TestGroup[] = [
+        { id: 'bed1', floorId: 2, roomId: 10, subRoomId: null, orderIndex: 1, firstActivityAt: 100, lastActivityAt: 100 },
+        { id: 'bed2', floorId: 2, roomId: 11, subRoomId: null, orderIndex: 2, firstActivityAt: 200, lastActivityAt: 200 },
+        { id: 'bed1-bath', floorId: 2, roomId: 10, subRoomId: 5, orderIndex: 3, firstActivityAt: 300, lastActivityAt: 300 },
+        { id: 'bed2-bath', floorId: 2, roomId: 11, subRoomId: 5, orderIndex: 4, firstActivityAt: 400, lastActivityAt: 400 },
+        { id: 'bed1-balcony', floorId: 2, roomId: 10, subRoomId: 6, orderIndex: 5, firstActivityAt: 500, lastActivityAt: 500 },
+      ];
+
+      // desc: bed1 cluster has maxOrder=5, bed2 cluster has maxOrder=4
+      expect(sortRoomGroupsByParent(items, 'desc').map((x) => x.id)).toEqual([
+        'bed1',
+        'bed1-bath',
+        'bed1-balcony',
+        'bed2',
+        'bed2-bath',
+      ]);
+
+      // asc: bed1 cluster has minOrder=1, bed2 cluster has minOrder=2
+      expect(sortRoomGroupsByParent(items, 'asc').map((x) => x.id)).toEqual([
+        'bed1',
+        'bed1-bath',
+        'bed1-balcony',
+        'bed2',
+        'bed2-bath',
+      ]);
+    });
+
+    it('keeps sub-room-only clusters intact and separates same roomId across different floors', () => {
+      const items: TestGroup[] = [
+        { id: 'f1-bed1', floorId: 1, roomId: 10, subRoomId: null, orderIndex: 1, firstActivityAt: 100, lastActivityAt: 100 },
+        { id: 'f2-bed2-bath', floorId: 2, roomId: 11, subRoomId: 5, orderIndex: 2, firstActivityAt: 200, lastActivityAt: 200 },
+        { id: 'f2-bed1-bath', floorId: 2, roomId: 10, subRoomId: 5, orderIndex: 3, firstActivityAt: 300, lastActivityAt: 300 },
+      ];
+
+      expect(sortRoomGroupsByParent(items, 'desc').map((x) => x.id)).toEqual([
+        'f2-bed1-bath',
+        'f2-bed2-bath',
+        'f1-bed1',
+      ]);
+      expect(sortRoomGroupsByParent(items, 'asc').map((x) => x.id)).toEqual([
+        'f1-bed1',
+        'f2-bed2-bath',
+        'f2-bed1-bath',
+      ]);
+    });
   });
 });
