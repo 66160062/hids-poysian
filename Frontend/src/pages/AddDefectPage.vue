@@ -706,20 +706,40 @@ const cameraInput = ref<HTMLInputElement | null>(null);
 const triggerGallery = () => galleryInput.value?.click();
 const triggerCamera = () => cameraInput.value?.click();
 
-// บีบอัดรูป + แปลงเป็น webp ก่อนส่งขึ้น backend เพื่อลด bandwidth ตอนอัปโหลด
-// และให้ตรงเงื่อนไข passthrough ของ backend (storage.service.ts) จะได้ข้ามการ re-encode ซ้ำด้วย sharp
-// ถ้าบีบอัดพลาด (เช่น browser ไม่รองรับ) ให้ fallback ใช้ไฟล์ต้นฉบับแทน ไม่บล็อกการอัปโหลด
-const compressDefectImage = async (file: File): Promise<File> => {
+// อ่านไฟล์จากกล้อง/คลังเข้า RAM ทันที: บน Android WebView (เช่น LINE in-app browser)
+// ไฟล์ที่คืนมาจาก <input capture="environment"> ผูกกับ temp file ชั่วคราวของกล้อง
+// พอถ่ายรูปถัดไปหรือสลับหน้า OS อาจลบ/ทับ temp file เดิม ทำให้ทั้ง blob: preview ขาวโพลนและอัปโหลดพัง
+const cloneFileToMemory = async (file: File): Promise<File> => {
   try {
-    return await imageCompression(file, {
-      maxSizeMB: 1,
-      maxWidthOrHeight: 1920,
-      useWebWorker: true,
-      fileType: 'image/webp',
+    const buffer = await file.arrayBuffer();
+    return new File([buffer], file.name || `defect-${Date.now()}.jpg`, {
+      type: file.type || 'image/jpeg',
+      lastModified: file.lastModified || Date.now(),
     });
   } catch (error) {
-    console.error('Image compression failed, uploading original file:', error);
+    console.warn('Failed to clone image file into memory, using original reference:', error);
     return file;
+  }
+};
+
+// บีบอัดรูป + แปลงเป็น webp ก่อนส่งขึ้น backend เพื่อลด bandwidth ตอนอัปโหลด
+// และให้ตรงเงื่อนไข passthrough ของ backend (storage.service.ts) จะได้ข้ามการ re-encode ซ้ำด้วย sharp
+// ถ้า WebWorker พังใน WebView (เช่น LINE) ให้ลองใหม่แบบ main-thread ก่อน fallback ใช้ไฟล์ใน RAM
+const compressDefectImage = async (file: File): Promise<File> => {
+  const baseOptions = {
+    maxSizeMB: 1,
+    maxWidthOrHeight: 1920,
+    fileType: 'image/webp',
+  };
+  try {
+    return await imageCompression(file, { ...baseOptions, useWebWorker: true });
+  } catch {
+    try {
+      return await imageCompression(file, { ...baseOptions, useWebWorker: false });
+    } catch (error) {
+      console.error('Image compression failed, uploading in-memory original file:', error);
+      return file;
+    }
   }
 };
 
@@ -731,19 +751,31 @@ const startImageCompression = (file: File) => {
   pendingImageCompression = compressDefectImage(file).then((compressed) => {
     if (selectedFile.value === file) {
       selectedFile.value = compressed;
+      if (compressed !== file) {
+        const oldPreview = imagePreview.value;
+        imagePreview.value = URL.createObjectURL(compressed);
+        if (oldPreview?.startsWith('blob:')) {
+          URL.revokeObjectURL(oldPreview);
+        }
+      }
     }
   });
 };
 
-const onFileSelected = (event: Event) => {
+const onFileSelected = async (event: Event) => {
   const target = event.target as HTMLInputElement;
-  const file = target.files?.[0];
-  if (file) {
-    selectedFile.value = file;
-    imagePreview.value = URL.createObjectURL(file);
-    startImageCompression(file);
-  }
+  const rawFile = target.files?.[0];
   target.value = '';
+  if (!rawFile) return;
+
+  const safeFile = await cloneFileToMemory(rawFile);
+  const oldPreview = imagePreview.value;
+  selectedFile.value = safeFile;
+  imagePreview.value = URL.createObjectURL(safeFile);
+  if (oldPreview?.startsWith('blob:')) {
+    URL.revokeObjectURL(oldPreview);
+  }
+  startImageCompression(safeFile);
 };
 
 const onAnnotatorSave = (blob: Blob) => {
