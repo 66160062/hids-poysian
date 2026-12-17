@@ -5,7 +5,6 @@ import { AuthGuard } from 'src/auth/auth.guard';
 import { AdminGuard } from 'src/auth/admin.guard';
 import { AddressesController } from './addresses.controller';
 import { AddressesService } from './addresses.service';
-import { JwtService } from '@nestjs/jwt';
 import request from 'supertest';
 
 describe('AddressesController', () => {

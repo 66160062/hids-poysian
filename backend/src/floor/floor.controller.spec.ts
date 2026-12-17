@@ -6,7 +6,6 @@ import { AdminGuard } from 'src/auth/admin.guard';
 import { StaffGuard } from 'src/auth/staff.guard';
 import { FloorController } from './floor.controller';
 import { FloorService } from './floor.service';
-import { JwtService } from '@nestjs/jwt';
 import { jwtServiceMock } from 'src/auth/testing/jwt-service.mock';
 import request from 'supertest';
 

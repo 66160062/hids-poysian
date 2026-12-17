@@ -1,12 +1,10 @@
-# AI files
-AGENTS.md
+# AI files (personal). AGENTS.md and CLAUDE.md at the repo root are shared team rules and are tracked.
 AI_CONTEXT.md
 
 # Skills
 .claude/
 .agents/
 skills-lock.json
-CLAUDE.md
 CHANGELOG.md
 node_modules/
 */node_modules/

@@ -60,7 +60,7 @@ describe('Entity registration & PR #179 column metadata', () => {
     const resolveTableName = (target: new () => object): string => {
       const tableMeta = storage.tables.find((t) => t.target === target);
       expect(tableMeta).toBeDefined();
-      return namingStrategy.tableName(target.name, tableMeta?.name);
+      return namingStrategy.tableName(target.name, tableMeta?.name ?? '');
     };
 
     const resolveColumn = (target: new () => object, propertyName: string) => {
@@ -70,7 +70,7 @@ describe('Entity registration & PR #179 column metadata', () => {
       expect(columnMeta).toBeDefined();
       const dbColumnName = namingStrategy.columnName(
         propertyName,
-        columnMeta?.options.name,
+        columnMeta?.options.name ?? '',
         [],
       );
       return {
