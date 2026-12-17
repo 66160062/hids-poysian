@@ -2,13 +2,25 @@
   <q-card flat bordered class="rounded-borders bg-white q-pa-sm cursor-pointer" @click="$emit('click')">
     <div class="row no-wrap q-gutter-x-md">
       <div class="image-wrapper">
-        <q-img v-if="defect.imageUrl" loading="lazy" :src="getImageUrl(defect.imageUrl) ?? undefined" class="defect-img rounded-borders" />
+        <q-img
+          v-if="displayImageUrl"
+          loading="lazy"
+          :src="displayImageUrl"
+          class="defect-img rounded-borders"
+          @error="onImageError"
+        >
+          <template #error>
+            <div class="defect-img-placeholder row items-center justify-center bg-grey-2 rounded-borders defect-img">
+              <q-icon name="image_not_supported" size="48px" color="grey-5" />
+            </div>
+          </template>
+        </q-img>
         <div v-else class="defect-img-placeholder row items-center justify-center bg-grey-2 rounded-borders defect-img">
           <q-icon name="image_not_supported" size="48px" color="grey-5" />
         </div>
         <div class="location-badge">{{ defect.locationLabel }}</div>
 
-        <!-- Optimistic sync status: spinner while saving, ⚠️ badge to expand retry on failure -->
+        <!-- Optimistic sync status: spinner while saving, ⚠️ badge on failure -->
         <q-spinner
           v-if="syncStatus === 'pending'"
           color="white"
@@ -19,8 +31,7 @@
           v-else-if="syncStatus === 'error'"
           color="orange"
           text-color="white"
-          class="sync-badge cursor-pointer"
-          @click.stop="expanded = !expanded"
+          class="sync-badge"
         >
           ⚠️
         </q-badge>
@@ -126,8 +137,8 @@
       />
     </div>
 
-    <!-- Inline retry row, expands when the ⚠️ badge is tapped -->
-    <div v-if="syncStatus === 'error' && expanded" class="sync-error-row q-mt-sm q-pa-sm" @click.stop>
+    <!-- Inline retry row: always visible on sync error so user immediately sees why & can retry -->
+    <div v-if="syncStatus === 'error'" class="sync-error-row q-mt-sm q-pa-sm" @click.stop>
       <div class="text-caption text-negative q-mb-xs">{{ syncError || t('components.defectDetailCard.syncError') }}</div>
       <q-btn
         dense
@@ -143,15 +154,38 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { thumbUrl } from 'src/utils/thumb';
+import { resolveImageUrl, thumbUrl } from 'src/utils/thumb';
 
 const { t } = useI18n();
-const expanded = ref(false);
+const useOriginalFallback = ref(false);
 
-// การ์ดแสดงรูปกว้างไม่กี่ร้อย px ใช้รูปย่อ 400px แทนต้นฉบับ 1920px
-const getImageUrl = (path: string | null | undefined): string | null => thumbUrl(path);
+const LEGACY_UNKNOWN_IMAGE = '/defect-images/unknown.jpg';
+
+const displayImageUrl = computed<string | null>(() => {
+  const raw = props.defect.imageUrl as string | null | undefined;
+  if (!raw || raw === LEGACY_UNKNOWN_IMAGE) return null;
+  return useOriginalFallback.value ? resolveImageUrl(raw) : thumbUrl(raw);
+});
+
+watch(
+  () => props.defect.imageUrl,
+  () => {
+    useOriginalFallback.value = false;
+  },
+);
+
+function onImageError() {
+  if (!useOriginalFallback.value) {
+    const raw = props.defect.imageUrl as string | null | undefined;
+    const direct = resolveImageUrl(raw);
+    const thumb = thumbUrl(raw);
+    if (direct && direct !== thumb) {
+      useOriginalFallback.value = true;
+    }
+  }
+}
 // เพิ่มฟังก์ชันสำหรับจัดการข้อมูลสถานะ
 function statusInfo(status: string) {
   if (status === 'verified') {

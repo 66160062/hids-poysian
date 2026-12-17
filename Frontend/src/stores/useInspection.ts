@@ -570,11 +570,13 @@ export const useInspectionStore = defineStore('inspection', () => {
   // ── Optimistic save/edit sync ─────────────────────────────
 
   function extractErrorMessage(err: unknown, fallback: string): string {
-    if (isAxiosError(err) && err.response?.status === 409) {
-      return (
-        (err.response.data as { message?: string } | undefined)?.message ??
-        t('inspection.addDefect.duplicateDefect')
-      );
+    if (isAxiosError(err)) {
+      const data = err.response?.data as { message?: string | string[] } | undefined;
+      const msg = Array.isArray(data?.message) ? data.message.join(', ') : data?.message;
+      if (err.response?.status === 409) {
+        return msg ?? t('inspection.addDefect.duplicateDefect');
+      }
+      if (msg) return msg;
     }
     return fallback;
   }
