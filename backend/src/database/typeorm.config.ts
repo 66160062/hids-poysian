@@ -9,6 +9,7 @@ import { HouseType } from '../house-types/entities/house-type.entity';
 import { InspectionTeamMember } from '../inspection-team-members/entities/inspection-team-member.entity';
 import { Team } from '../teams/entities/team.entity';
 import { InspectionRound } from '../inspection-rounds/entities/inspection-round.entity';
+import { InspectionRoundApprovalLog } from '../inspection-rounds/entities/inspection-round-approval-log.entity';
 import { DefectCategory } from '../defect-categories/entities/defect-category.entity';
 import { DefectSubCategory } from '../defect-sub-categories/entities/defect-sub-category.entity';
 import { RepairRecord } from '../repair-records/entities/repair-record.entity';
@@ -38,6 +39,7 @@ import { AddFeedbackBatch202612Schema1764576000000 } from './migrations/17645760
 import { AddForeignKeyIndexes1764576001000 } from './migrations/1764576001000-AddForeignKeyIndexes';
 import { AddSummaryItemCustomValue1764576002000 } from './migrations/1764576002000-AddSummaryItemCustomValue';
 import { AddSummaryTemplateActiveAndOrder1764576003000 } from './migrations/1764576003000-AddSummaryTemplateActiveAndOrder';
+import { AddInspectionRoundApprovalLog1764576004000 } from './migrations/1764576004000-AddInspectionRoundApprovalLog';
 
 export type EnvGetter = (key: string) => string | undefined;
 export type EntityConstructor = new () => object;
@@ -52,6 +54,7 @@ export const ENTITIES: readonly EntityConstructor[] = [
   InspectionTeamMember,
   Team,
   InspectionRound,
+  InspectionRoundApprovalLog,
   DefectCategory,
   DefectSubCategory,
   RepairRecord,
@@ -84,6 +87,7 @@ export const MIGRATIONS: readonly MigrationConstructor[] = [
   AddForeignKeyIndexes1764576001000,
   AddSummaryItemCustomValue1764576002000,
   AddSummaryTemplateActiveAndOrder1764576003000,
+  AddInspectionRoundApprovalLog1764576004000,
 ];
 
 const DEFAULT_DB_PORT = 5432;

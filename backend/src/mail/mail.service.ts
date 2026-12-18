@@ -11,6 +11,7 @@ export interface ApprovalEmailPayload {
   roundNumber: number;
   tokenUrl: string;
   pdfBuffer: Buffer;
+  isRevised?: boolean;
 }
 
 @Injectable()
@@ -57,21 +58,28 @@ export class MailService implements OnModuleInit {
     }
 
     try {
+      const isRevised = Boolean(payload.isRevised);
       const html = buildApprovalEmailHtml({
         customerName: payload.customerName,
         projectName: payload.projectName,
         roundNumber: payload.roundNumber,
         tokenUrl: payload.tokenUrl,
+        isRevised,
       });
+
+      const subject = isRevised
+        ? `✅ [ฉบับปรับปรุง] รายงานตรวจบ้านผ่านการอนุมัติ — ${payload.projectName} (ครั้งที่ ${payload.roundNumber})`
+        : `✅ รายงานตรวจบ้านผ่านการอนุมัติ — ${payload.projectName} (ครั้งที่ ${payload.roundNumber})`;
+      const filenameSuffix = isRevised ? '_ฉบับปรับปรุง' : '';
 
       await this.transporter.sendMail({
         from: `"POYSIAN รับตรวจบ้าน" <${this.senderEmail}>`,
         to: payload.customerEmail,
-        subject: `✅ รายงานตรวจบ้านผ่านการอนุมัติ — ${payload.projectName} (ครั้งที่ ${payload.roundNumber})`,
+        subject,
         html,
         attachments: [
           {
-            filename: `รายงานตรวจบ้าน_${payload.projectName}_ครั้งที่${payload.roundNumber}.pdf`,
+            filename: `รายงานตรวจบ้าน_${payload.projectName}_ครั้งที่${payload.roundNumber}${filenameSuffix}.pdf`,
             content: payload.pdfBuffer,
             contentType: 'application/pdf',
           },

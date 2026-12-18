@@ -1,10 +1,22 @@
 import { assertScheduledDateAllowed } from './round-date.util';
-import { Injectable, BadRequestException, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+  Logger,
+} from '@nestjs/common';
 import { CreateInspectionRoundDto } from './dto/create-inspection-round.dto';
 import { UpdateInspectionRoundDto } from './dto/update-inspection-round.dto';
+import { UnapproveInspectionRoundDto } from './dto/unapprove-inspection-round.dto';
 import { InjectRepository } from '@nestjs/typeorm';
 import { InspectionRound } from './entities/inspection-round.entity';
-import { Repository, DataSource, Not } from 'typeorm';
+import {
+  ApprovalLogAction,
+  InspectionRoundApprovalLog,
+} from './entities/inspection-round-approval-log.entity';
+import { Repository, DataSource, Not, MoreThan } from 'typeorm';
 import { InspectionTeamMember } from 'src/inspection-team-members/entities/inspection-team-member.entity';
 import { InspectionJob } from 'src/inspection-jobs/entities/inspection-job.entity';
 import { User } from 'src/users/entities/user.entity';
@@ -21,6 +33,23 @@ import { ContractorService } from 'src/contractor/contractor.service';
 import { StorageService } from 'src/storage/storage.service';
 import { ReportsService, ReportLocale } from 'src/reports/reports.service';
 import { UpdateJobInfoDto } from './dto/update-job-info.dto';
+
+export interface RoundActorContext {
+  sub?: number;
+  role?: string;
+  branchId?: number | null;
+}
+
+export interface UnapprovePreviewResult {
+  canUnapprove: boolean;
+  blockReason: string | null;
+  contractorRepairedAfterApprovalCount: number;
+  unapproveCount: number;
+  willReopenJob: boolean;
+}
+
+const UNAPPROVE_ANOMALY_THRESHOLD = 3;
+
 @Injectable()
 export class InspectionRoundsService {
   private readonly logger = new Logger(InspectionRoundsService.name);
@@ -28,6 +57,8 @@ export class InspectionRoundsService {
   constructor(
     @InjectRepository(InspectionRound)
     private readonly inspectionRoundsRepo: Repository<InspectionRound>,
+    @InjectRepository(InspectionRoundApprovalLog)
+    private readonly approvalLogsRepo: Repository<InspectionRoundApprovalLog>,
     @InjectRepository(InspectionJob)
     private readonly inspectionJobsRepo: Repository<InspectionJob>,
     @InjectRepository(InspectionTeamMember)
@@ -571,8 +602,324 @@ export class InspectionRoundsService {
     }
   }
 
+  private assertBranchAccess(
+    actor: RoundActorContext | undefined,
+    job?: InspectionJob | null,
+  ): void {
+    if (!actor || actor.role === 'super_admin') return;
+    if (
+      actor.role === 'admin' &&
+      actor.branchId != null &&
+      job?.branchId != null &&
+      actor.branchId !== job.branchId
+    ) {
+      throw new ForbiddenException('ไม่มีสิทธิ์จัดการงานนอกสาขาของคุณ');
+    }
+  }
+
+  private async resolveActorName(
+    actor?: RoundActorContext,
+  ): Promise<string | null> {
+    if (!actor?.sub) return null;
+    const user = await this.usersRepo.findOne({ where: { id: actor.sub } });
+    return user?.fullName ?? null;
+  }
+
+  private async findBlockingSubsequentRound(
+    jobId: number,
+    roundNumber: number,
+    repo: Repository<InspectionRound> = this.inspectionRoundsRepo,
+  ): Promise<InspectionRound | null> {
+    const laterRounds = await repo.find({
+      where: {
+        job: { jobId },
+        roundNumber: MoreThan(roundNumber),
+      },
+      order: { roundNumber: 'ASC' },
+    });
+
+    return (
+      laterRounds.find(
+        (r) =>
+          r.status !== 'CANCELLED' &&
+          (r.inspectedAt !== null || r.status !== 'SCHEDULED'),
+      ) ?? null
+    );
+  }
+
+  private async countContractorRepairsAfterApproval(
+    roundId: number,
+    approvedAt: Date | null,
+  ): Promise<number> {
+    if (!approvedAt) return 0;
+    return this.defectsRepo
+      .createQueryBuilder('defect')
+      .where('defect.round_id = :roundId', { roundId })
+      .andWhere('defect.updated_at > :approvedAt', { approvedAt })
+      .andWhere(
+        '(defect.contractor_image_url IS NOT NULL OR defect.status = :repaired)',
+        { repaired: DefectStatus.REPAIRED },
+      )
+      .getCount();
+  }
+
+  async getUnapprovePreview(
+    id: number,
+    actor?: RoundActorContext,
+  ): Promise<UnapprovePreviewResult> {
+    const round = await this.inspectionRoundsRepo.findOneOrFail({
+      where: { roundId: id },
+      relations: ['job'],
+    });
+
+    this.assertBranchAccess(actor, round.job);
+
+    let blockReason: string | null = null;
+    if (round.status !== 'APPROVED') {
+      blockReason = 'รอบตรวจนี้ไม่ได้อยู่ในสถานะอนุมัติแล้ว';
+    } else if (round.job?.status === 'Cancelled') {
+      blockReason = 'ไม่สามารถยกเลิกอนุมัติของงานที่ถูกยกเลิกไปแล้ว';
+    } else if (round.job) {
+      const blockingRound = await this.findBlockingSubsequentRound(
+        round.job.jobId,
+        round.roundNumber,
+      );
+      if (blockingRound) {
+        blockReason = `ไม่สามารถยกเลิกอนุมัติได้ เนื่องจากรอบที่ ${blockingRound.roundNumber} เริ่มดำเนินการแล้ว`;
+      }
+    }
+
+    const [contractorRepairedAfterApprovalCount, unapproveCount] =
+      await Promise.all([
+        this.countContractorRepairsAfterApproval(
+          round.roundId,
+          round.approvedAt,
+        ),
+        this.approvalLogsRepo.count({
+          where: {
+            round: { roundId: round.roundId },
+            action: ApprovalLogAction.UNAPPROVED,
+          },
+        }),
+      ]);
+
+    return {
+      canUnapprove: blockReason === null,
+      blockReason,
+      contractorRepairedAfterApprovalCount,
+      unapproveCount,
+      willReopenJob: round.job?.status === 'Completed',
+    };
+  }
+
+  async getApprovalLogs(
+    id: number,
+    actor?: RoundActorContext,
+  ): Promise<InspectionRoundApprovalLog[]> {
+    const round = await this.inspectionRoundsRepo.findOneOrFail({
+      where: { roundId: id },
+      relations: ['job'],
+    });
+
+    this.assertBranchAccess(actor, round.job);
+
+    return this.approvalLogsRepo.find({
+      where: { round: { roundId: id } },
+      order: { createdAt: 'DESC', logId: 'DESC' },
+    });
+  }
+
+  async unapproveReport(
+    id: number,
+    actor: RoundActorContext | undefined,
+    dto: UnapproveInspectionRoundDto,
+  ): Promise<InspectionRound> {
+    const queryRunner = this.dataSource.createQueryRunner();
+    await queryRunner.connect();
+    await queryRunner.startTransaction();
+
+    let savedRound: InspectionRound;
+    let unapproveCount = 1;
+    let actorName: string | null = null;
+
+    try {
+      // ล็อกแถวระดับฐานข้อมูลก่อนตรวจสถานะ ป้องกัน race condition (เช่นกดยกเลิกพร้อมกัน 2 คน)
+      const lockedRound = await queryRunner.manager
+        .createQueryBuilder(InspectionRound, 'round')
+        .setLock('pessimistic_write')
+        .where('round.roundId = :id', { id })
+        .getOne();
+
+      if (!lockedRound) {
+        throw new NotFoundException('ไม่พบรอบตรวจนี้');
+      }
+
+      const round = await queryRunner.manager.findOneOrFail(InspectionRound, {
+        where: { roundId: id },
+        relations: ['job', 'teamMembers', 'teamMembers.inspector'],
+      });
+
+      this.assertBranchAccess(actor, round.job);
+
+      if (round.status !== 'APPROVED') {
+        throw new ConflictException('รอบตรวจนี้ไม่ได้อยู่ในสถานะอนุมัติแล้ว');
+      }
+
+      if (round.job?.status === 'Cancelled') {
+        throw new BadRequestException(
+          'ไม่สามารถยกเลิกอนุมัติของงานที่ถูกยกเลิกไปแล้ว',
+        );
+      }
+
+      if (round.job) {
+        const blockingRound = await this.findBlockingSubsequentRound(
+          round.job.jobId,
+          round.roundNumber,
+          queryRunner.manager.getRepository(InspectionRound),
+        );
+        if (blockingRound) {
+          throw new BadRequestException(
+            `ไม่สามารถยกเลิกอนุมัติได้ เนื่องจากรอบที่ ${blockingRound.roundNumber} เริ่มดำเนินการแล้ว`,
+          );
+        }
+      }
+
+      const previousRoundStatus = round.status;
+      const previousJobStatus = round.job?.status ?? null;
+      const previousApprovedAt = round.approvedAt;
+      const targetRoundStatus = dto.sendBackToInspector
+        ? 'SCHEDULED'
+        : 'SUBMITTED';
+
+      round.status = targetRoundStatus;
+      round.approvedAt = null;
+      // ล้าง PDF cache ทั้ง TH และ EN เพื่อบังคับ render ใหม่และไม่ให้โหลดไฟล์ฉบับเก่าที่ผิดพลาด
+      round.lastPdfHash = null;
+      round.lastPdfUrl = null;
+      round.lastPdfGeneratedAt = null;
+      round.lastPdfHashEn = null;
+      round.lastPdfUrlEn = null;
+      round.lastPdfGeneratedAtEn = null;
+
+      let newJobStatus = previousJobStatus;
+      if (round.job) {
+        round.job.status = 'Pending';
+        round.job.completedAt = null;
+        newJobStatus = round.job.status;
+        await queryRunner.manager.save(round.job);
+      }
+
+      savedRound = await queryRunner.manager.save(round);
+
+      actorName = await this.resolveActorName(actor);
+
+      if (savedRound.job) {
+        const logEntry = queryRunner.manager.create(
+          InspectionRoundApprovalLog,
+          {
+            round: savedRound,
+            job: savedRound.job,
+            action: ApprovalLogAction.UNAPPROVED,
+            actorUserId: actor?.sub ?? null,
+            actorRole: actor?.role ?? null,
+            actorName,
+            reason: dto.reason,
+            previousRoundStatus,
+            newRoundStatus: targetRoundStatus,
+            previousJobStatus,
+            newJobStatus,
+            previousApprovedAt,
+          },
+        );
+        await queryRunner.manager.save(logEntry);
+
+        unapproveCount = await queryRunner.manager.count(
+          InspectionRoundApprovalLog,
+          {
+            where: {
+              round: { roundId: savedRound.roundId },
+              action: ApprovalLogAction.UNAPPROVED,
+            },
+          },
+        );
+      }
+
+      await queryRunner.commitTransaction();
+    } catch (error) {
+      await queryRunner.rollbackTransaction();
+      throw error;
+    } finally {
+      await queryRunner.release();
+    }
+
+    // ยกเลิก debounce timer ที่อาจค้างอยู่ของ PDF
+    this.reportsService.cancelPendingForRound(savedRound.roundId);
+
+    if (savedRound.job) {
+      // ActivityLog แสดงฝั่งลูกค้าด้วย — ใช้ข้อความกลางๆ ห้ามใส่เหตุผลภายในของแอดมิน
+      void this.activityLogsService.log(
+        savedRound.job.jobId,
+        {
+          type: ActivityLogType.ROUND_UNAPPROVED,
+          color: 'orange',
+          title: `อยู่ระหว่างปรับปรุงรายงานรอบที่ ${savedRound.roundNumber}`,
+          titleEn: `Report for round ${savedRound.roundNumber} is currently under revision`,
+        },
+        savedRound.roundId,
+      );
+
+      const actorDisplay = actorName ?? 'ผู้ดูแลระบบ';
+      const projectName = savedRound.job.projectName;
+      const projectNameEn = savedRound.job.projectNameEn || projectName;
+
+      // แจ้งเตือนทีม Admin
+      void this.notificationsService.create({
+        type: NotificationType.ALERT,
+        recipientRole: 'admin',
+        message: `${projectName}: ยกเลิกอนุมัติรอบที่ ${savedRound.roundNumber} โดย ${actorDisplay} (${dto.reason})`,
+        messageEn: `${projectNameEn}: round ${savedRound.roundNumber} unapproved by ${actorDisplay} (${dto.reason})`,
+        jobId: savedRound.job.jobId,
+        roundId: savedRound.roundId,
+      });
+
+      // แจ้งเตือนวิศวกรประจำรอบ
+      const inspectorIds = Array.from(
+        new Set(
+          (savedRound.teamMembers ?? [])
+            .map((tm) => tm.inspector?.id)
+            .filter((uid): uid is number => typeof uid === 'number'),
+        ),
+      );
+      for (const inspectorId of inspectorIds) {
+        void this.notificationsService.create({
+          type: NotificationType.ALERT,
+          recipientUserId: inspectorId,
+          message: `${projectName}: ยกเลิกอนุมัติรอบที่ ${savedRound.roundNumber} โดย ${actorDisplay} (${dto.reason})`,
+          messageEn: `${projectNameEn}: round ${savedRound.roundNumber} unapproved by ${actorDisplay} (${dto.reason})`,
+          jobId: savedRound.job.jobId,
+          roundId: savedRound.roundId,
+        });
+      }
+
+      // แจ้งเตือน Super Admin หากมีการยกเลิกอนุมัติซ้ำผิดปกติ (> 3 ครั้ง)
+      if (unapproveCount > UNAPPROVE_ANOMALY_THRESHOLD) {
+        void this.notificationsService.create({
+          type: NotificationType.ALERT,
+          recipientRole: 'super_admin',
+          message: `⚠️ ${projectName}: รอบที่ ${savedRound.roundNumber} ถูกยกเลิกอนุมัติแล้ว ${unapproveCount} ครั้ง (ล่าสุดโดย ${actorDisplay})`,
+          messageEn: `⚠️ ${projectNameEn}: round ${savedRound.roundNumber} has been unapproved ${unapproveCount} times (latest by ${actorDisplay})`,
+          jobId: savedRound.job.jobId,
+          roundId: savedRound.roundId,
+        });
+      }
+    }
+
+    return savedRound;
+  }
+
   async approveReport(
     id: number,
+    actor?: RoundActorContext,
   ): Promise<{ data: InspectionRound; notification: any }> {
     const round = await this.inspectionRoundsRepo.findOneOrFail({
       where: { roundId: id },
@@ -594,21 +941,58 @@ export class InspectionRoundsService {
       ? round.roundNumber >= 2
       : (await this.countOpenDefects(round.roundId)) === 0;
 
+    const priorUnapproveCount = await this.approvalLogsRepo.count({
+      where: {
+        round: { roundId: round.roundId },
+        action: ApprovalLogAction.UNAPPROVED,
+      },
+    });
+    const isRevised = priorUnapproveCount > 0;
+
     const queryRunner = this.dataSource.createQueryRunner();
     await queryRunner.connect();
     await queryRunner.startTransaction();
 
     try {
+      const previousRoundStatus = round.status;
+      const previousJobStatus = round.job?.status ?? null;
+      const previousApprovedAt = round.approvedAt;
+
       round.status = 'APPROVED';
       round.approvedAt = new Date();
 
+      let newJobStatus = previousJobStatus;
       if (round.job) {
         round.job.status = shouldCloseJob ? 'Completed' : 'Active';
         round.job.completedAt = shouldCloseJob ? round.approvedAt : null;
+        newJobStatus = round.job.status;
         await queryRunner.manager.save(round.job);
       }
 
       const approvedRound = await queryRunner.manager.save(round);
+
+      if (approvedRound.job) {
+        const actorName = await this.resolveActorName(actor);
+        const logEntry = queryRunner.manager.create(
+          InspectionRoundApprovalLog,
+          {
+            round: approvedRound,
+            job: approvedRound.job,
+            action: ApprovalLogAction.APPROVED,
+            actorUserId: actor?.sub ?? null,
+            actorRole: actor?.role ?? null,
+            actorName,
+            reason: null,
+            previousRoundStatus,
+            newRoundStatus: 'APPROVED',
+            previousJobStatus,
+            newJobStatus,
+            previousApprovedAt,
+          },
+        );
+        await queryRunner.manager.save(logEntry);
+      }
+
       await queryRunner.commitTransaction();
 
       if (approvedRound.job) {
@@ -617,9 +1001,13 @@ export class InspectionRoundsService {
           {
             type: ActivityLogType.ROUND_APPROVED,
             color: 'green',
-            title: `ลูกค้าอนุมัติรายงานรอบที่ ${approvedRound.roundNumber} แล้ว`,
+            title: isRevised
+              ? `อนุมัติรายงานรอบที่ ${approvedRound.roundNumber} (ฉบับปรับปรุง) แล้ว`
+              : `ลูกค้าอนุมัติรายงานรอบที่ ${approvedRound.roundNumber} แล้ว`,
             sub: shouldCloseJob ? 'ปิดงานเรียบร้อย' : undefined,
-            titleEn: `Customer approved the report for round ${approvedRound.roundNumber}`,
+            titleEn: isRevised
+              ? `Revised report for round ${approvedRound.roundNumber} approved`
+              : `Customer approved the report for round ${approvedRound.roundNumber}`,
             subEn: shouldCloseJob ? 'Job closed' : undefined,
           },
           approvedRound.roundId,
@@ -629,7 +1017,7 @@ export class InspectionRoundsService {
       const notification = this.buildApprovalNotification(approvedRound);
 
       // ===== ส่ง Email แจ้งลูกค้าอัตโนมัติ (fire-and-forget) =====
-      void this.sendApprovalEmailToCustomer(approvedRound);
+      void this.sendApprovalEmailToCustomer(approvedRound, isRevised);
 
       return {
         data: approvedRound,
@@ -649,6 +1037,7 @@ export class InspectionRoundsService {
    */
   private async sendApprovalEmailToCustomer(
     round: InspectionRound,
+    isRevised = false,
   ): Promise<void> {
     try {
       const customerEmail = round.job?.customer?.email;
@@ -686,6 +1075,7 @@ export class InspectionRoundsService {
         roundNumber: round.roundNumber,
         tokenUrl: tokenResult.url,
         pdfBuffer,
+        isRevised,
       });
     } catch (error) {
       this.logger.error(

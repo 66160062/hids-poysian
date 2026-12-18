@@ -8,8 +8,12 @@ import { AuthService } from 'src/auth/auth.service';
 import { InspectionRound } from 'src/inspection-rounds/entities/inspection-round.entity';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { AuthGuard } from 'src/auth/auth.guard';
+import { AdminGuard } from 'src/auth/admin.guard';
 import { RoundAccessGuard } from 'src/auth/round-access.guard';
 import { AiSummaryService } from 'src/ai-summary/ai-summary.service';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
+import { UnapproveInspectionRoundDto } from './dto/unapprove-inspection-round.dto';
 
 describe('InspectionRoundsController', () => {
   let controller: InspectionRoundsController;
@@ -20,6 +24,9 @@ describe('InspectionRoundsController', () => {
       | 'findByMonth'
       | 'submit'
       | 'approveReport'
+      | 'getUnapprovePreview'
+      | 'unapproveReport'
+      | 'getApprovalLogs'
       | 'confirmInspection'
       | 'confirmSummary'
       | 'updateJobInfo'
@@ -38,6 +45,9 @@ describe('InspectionRoundsController', () => {
       findByMonth: jest.fn(),
       submit: jest.fn(),
       approveReport: jest.fn(),
+      getUnapprovePreview: jest.fn(),
+      unapproveReport: jest.fn(),
+      getApprovalLogs: jest.fn(),
       confirmInspection: jest.fn(),
       confirmSummary: jest.fn(),
       updateJobInfo: jest.fn(),
@@ -161,5 +171,53 @@ describe('InspectionRoundsController', () => {
 
     expect(service.confirmSummary).toHaveBeenCalledWith(4);
     expect(reports.triggerRegenerationNow).toHaveBeenCalledWith(4);
+  });
+
+  it('guards unapprove, unapprove-preview, and approval-logs with AuthGuard + AdminGuard (never RoundAccessGuard)', () => {
+    for (const methodName of [
+      'unapprove',
+      'getUnapprovePreview',
+      'getApprovalLogs',
+    ] as const) {
+      const descriptor = Object.getOwnPropertyDescriptor(
+        InspectionRoundsController.prototype,
+        methodName,
+      );
+      const guards = Reflect.getMetadata(
+        GUARDS_METADATA,
+        descriptor?.value as object,
+      ) as unknown[];
+      expect(guards).toContain(AuthGuard);
+      expect(guards).toContain(AdminGuard);
+      expect(guards).not.toContain(RoundAccessGuard);
+    }
+  });
+
+  it('forwards actor and dto to service.unapproveReport', async () => {
+    const actor = { sub: 1, role: 'admin', branchId: 2 };
+    const dto = { reason: 'พบข้อผิดพลาดในรายงาน' };
+    service.unapproveReport.mockResolvedValue({ roundId: 4 } as never);
+
+    await controller.unapprove('4', dto, { user: actor });
+
+    expect(service.unapproveReport).toHaveBeenCalledWith(4, actor, dto);
+  });
+
+  it('validates UnapproveInspectionRoundDto reason (trims whitespace, enforces 10-500 chars)', async () => {
+    const blankDto = plainToInstance(UnapproveInspectionRoundDto, {
+      reason: '           ',
+    });
+    expect(await validate(blankDto)).not.toHaveLength(0);
+
+    const shortDto = plainToInstance(UnapproveInspectionRoundDto, {
+      reason: '  ผิดพลาด  ',
+    });
+    expect(await validate(shortDto)).not.toHaveLength(0);
+
+    const validDto = plainToInstance(UnapproveInspectionRoundDto, {
+      reason: '  พบรายการ defect ตกหล่นในห้องน้ำ  ',
+    });
+    expect(await validate(validDto)).toHaveLength(0);
+    expect(validDto.reason).toBe('พบรายการ defect ตกหล่นในห้องน้ำ');
   });
 });

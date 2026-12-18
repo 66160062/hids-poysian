@@ -1,9 +1,17 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { DataSource, Not } from 'typeorm';
-import { BadRequestException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+} from '@nestjs/common';
 import { InspectionRoundsService } from './inspection-rounds.service';
 import { InspectionRound } from './entities/inspection-round.entity';
+import {
+  ApprovalLogAction,
+  InspectionRoundApprovalLog,
+} from './entities/inspection-round-approval-log.entity';
 import { InspectionJob } from 'src/inspection-jobs/entities/inspection-job.entity';
 import { InspectionTeamMember } from 'src/inspection-team-members/entities/inspection-team-member.entity';
 import { User } from 'src/users/entities/user.entity';
@@ -17,17 +25,31 @@ import { StorageService } from 'src/storage/storage.service';
 import { ReportsService } from 'src/reports/reports.service';
 
 function createQueryRunnerMock() {
+  const lockedQb = {
+    setLock: jest.fn().mockReturnThis(),
+    where: jest.fn().mockReturnThis(),
+    getOne: jest.fn(),
+  };
+  const managerRoundRepo = {
+    find: jest.fn().mockResolvedValue([]),
+  };
   return {
     connect: jest.fn(),
     startTransaction: jest.fn(),
     commitTransaction: jest.fn(),
     rollbackTransaction: jest.fn(),
     release: jest.fn(),
+    lockedQb,
+    managerRoundRepo,
     manager: {
       create: jest.fn((_entity, value) => value),
       save: jest.fn((value) => value),
       find: jest.fn().mockResolvedValue([]),
       findOneByOrFail: jest.fn(),
+      findOneOrFail: jest.fn(),
+      count: jest.fn().mockResolvedValue(1),
+      createQueryBuilder: jest.fn(() => lockedQb),
+      getRepository: jest.fn(() => managerRoundRepo),
     },
   };
 }
@@ -49,10 +71,23 @@ describe('InspectionRoundsService', () => {
     find: jest.Mock;
     save: jest.Mock;
   };
-  let defectsRepo: { count: jest.Mock };
+  let approvalLogsRepo: {
+    find: jest.Mock;
+    count: jest.Mock;
+  };
+  let usersRepo: {
+    findOne: jest.Mock;
+  };
+  let defectsRepo: {
+    count: jest.Mock;
+    createQueryBuilder: jest.Mock;
+  };
   let activityLogsService: { log: jest.Mock; logForRound: jest.Mock };
   let mailService: { sendApprovalEmail: jest.Mock };
-  let reportsService: { getLatestReportPdf: jest.Mock };
+  let reportsService: {
+    getLatestReportPdf: jest.Mock;
+    cancelPendingForRound: jest.Mock;
+  };
   let notificationsService: { create: jest.Mock };
   let authService: { generateLinkToken: jest.Mock };
   let contractorService: { create: jest.Mock; update: jest.Mock };
@@ -76,11 +111,26 @@ describe('InspectionRoundsService', () => {
       find: jest.fn(),
       save: jest.fn(),
     };
-    defectsRepo = { count: jest.fn().mockResolvedValue(0) };
+    approvalLogsRepo = {
+      find: jest.fn().mockResolvedValue([]),
+      count: jest.fn().mockResolvedValue(0),
+    };
+    usersRepo = {
+      findOne: jest.fn().mockResolvedValue({ id: 1, fullName: 'Admin One' }),
+    };
+    defectsRepo = {
+      count: jest.fn().mockResolvedValue(0),
+      createQueryBuilder: jest.fn(() => ({
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        getCount: jest.fn().mockResolvedValue(0),
+      })),
+    };
     activityLogsService = { log: jest.fn(), logForRound: jest.fn() };
     mailService = { sendApprovalEmail: jest.fn().mockResolvedValue(undefined) };
     reportsService = {
       getLatestReportPdf: jest.fn().mockResolvedValue(Buffer.from('%PDF')),
+      cancelPendingForRound: jest.fn(),
     };
     notificationsService = { create: jest.fn() };
     authService = {
@@ -102,9 +152,13 @@ describe('InspectionRoundsService', () => {
       providers: [
         InspectionRoundsService,
         { provide: getRepositoryToken(InspectionRound), useValue: roundsRepo },
+        {
+          provide: getRepositoryToken(InspectionRoundApprovalLog),
+          useValue: approvalLogsRepo,
+        },
         { provide: getRepositoryToken(InspectionJob), useValue: jobsRepo },
         { provide: getRepositoryToken(InspectionTeamMember), useValue: {} },
-        { provide: getRepositoryToken(User), useValue: {} },
+        { provide: getRepositoryToken(User), useValue: usersRepo },
         { provide: getRepositoryToken(Defect), useValue: defectsRepo },
         { provide: DataSource, useValue: dataSource },
         { provide: ActivityLogsService, useValue: activityLogsService },
@@ -579,6 +633,273 @@ describe('InspectionRoundsService', () => {
       expect(jobsRepo.save).toHaveBeenCalledWith(
         expect.objectContaining({
           projectImageUrl: 'https://cdn.example.com/project.jpg',
+        }),
+      );
+    });
+  });
+
+  describe('unapproveReport', () => {
+    const baseRound = () => ({
+      roundId: 10,
+      roundNumber: 1,
+      status: 'APPROVED',
+      approvedAt: new Date('2026-12-01T10:00:00Z'),
+      lastPdfHash: 'hash-th',
+      lastPdfUrl: 'https://cdn/th.pdf',
+      lastPdfGeneratedAt: new Date('2026-12-01T09:50:00Z'),
+      lastPdfHashEn: 'hash-en',
+      lastPdfUrlEn: 'https://cdn/en.pdf',
+      lastPdfGeneratedAtEn: new Date('2026-12-01T09:55:00Z'),
+      job: {
+        jobId: 100,
+        projectName: 'บ้านพฤกษา',
+        projectNameEn: 'Baan Pruksa',
+        status: 'Completed',
+        completedAt: new Date('2026-12-01T10:00:00Z'),
+        branchId: 1,
+      },
+      teamMembers: [{ inspector: { id: 7 } }],
+    });
+
+    it('reverts round to SUBMITTED, clears PDF caches, reopens Completed job, logs immutable audit, and sends neutral activity log + staff notifications', async () => {
+      const round = baseRound();
+      queryRunner.lockedQb.getOne.mockResolvedValue({ roundId: 10 });
+      queryRunner.manager.findOneOrFail.mockResolvedValue(round);
+      queryRunner.managerRoundRepo.find.mockResolvedValue([]);
+      queryRunner.manager.count.mockResolvedValue(1);
+
+      const result = await service.unapproveReport(
+        10,
+        { sub: 1, role: 'admin', branchId: 1 },
+        { reason: 'พบรายการ defect ตกหล่นในห้องน้ำชั้น 2' },
+      );
+
+      expect(result.status).toBe('SUBMITTED');
+      expect(result.approvedAt).toBeNull();
+      expect(result.lastPdfHash).toBeNull();
+      expect(result.lastPdfUrl).toBeNull();
+      expect(result.lastPdfGeneratedAt).toBeNull();
+      expect(result.lastPdfHashEn).toBeNull();
+      expect(result.lastPdfUrlEn).toBeNull();
+      expect(result.lastPdfGeneratedAtEn).toBeNull();
+      expect(round.job.status).toBe('Pending');
+      expect(round.job.completedAt).toBeNull();
+      expect(queryRunner.commitTransaction).toHaveBeenCalled();
+      expect(reportsService.cancelPendingForRound).toHaveBeenCalledWith(10);
+
+      // Audit log created with full details
+      expect(queryRunner.manager.create).toHaveBeenCalledWith(
+        InspectionRoundApprovalLog,
+        expect.objectContaining({
+          action: ApprovalLogAction.UNAPPROVED,
+          actorUserId: 1,
+          actorRole: 'admin',
+          actorName: 'Admin One',
+          reason: 'พบรายการ defect ตกหล่นในห้องน้ำชั้น 2',
+          previousRoundStatus: 'APPROVED',
+          newRoundStatus: 'SUBMITTED',
+          previousJobStatus: 'Completed',
+          newJobStatus: 'Pending',
+        }),
+      );
+
+      // Customer-visible activity log must NOT contain the internal reason
+      expect(activityLogsService.log).toHaveBeenCalledWith(
+        100,
+        expect.objectContaining({
+          type: 'round_unapproved',
+          title: 'อยู่ระหว่างปรับปรุงรายงานรอบที่ 1',
+        }),
+        10,
+      );
+      const firstCall = activityLogsService.log.mock.calls[0] as unknown[];
+      const activityPayload = firstCall[1] as {
+        title: string;
+        sub?: string;
+      };
+      expect(activityPayload.title).not.toContain('ห้องน้ำชั้น 2');
+      expect(activityPayload.sub).toBeUndefined();
+
+      // Admin + Inspector notifications sent
+      expect(notificationsService.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          recipientRole: 'admin',
+          jobId: 100,
+          roundId: 10,
+        }),
+      );
+      expect(notificationsService.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          recipientUserId: 7,
+          jobId: 100,
+          roundId: 10,
+        }),
+      );
+    });
+
+    it('reverts round to SCHEDULED when sendBackToInspector is true', async () => {
+      const round = baseRound();
+      queryRunner.lockedQb.getOne.mockResolvedValue({ roundId: 10 });
+      queryRunner.manager.findOneOrFail.mockResolvedValue(round);
+
+      const result = await service.unapproveReport(
+        10,
+        { sub: 1, role: 'super_admin', branchId: null },
+        {
+          reason: 'ต้องให้วิศวกรเข้าถ่ายรูปหน้างานเพิ่มเติม',
+          sendBackToInspector: true,
+        },
+      );
+
+      expect(result.status).toBe('SCHEDULED');
+    });
+
+    it('throws ConflictException when round is not APPROVED', async () => {
+      const round = { ...baseRound(), status: 'SUBMITTED' };
+      queryRunner.lockedQb.getOne.mockResolvedValue({ roundId: 10 });
+      queryRunner.manager.findOneOrFail.mockResolvedValue(round);
+
+      await expect(
+        service.unapproveReport(
+          10,
+          { sub: 1, role: 'admin', branchId: 1 },
+          { reason: 'เหตุผลครบสิบตัวอักษรแน่นอน' },
+        ),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(queryRunner.rollbackTransaction).toHaveBeenCalled();
+    });
+
+    it('throws ForbiddenException when admin belongs to a different branch', async () => {
+      const round = baseRound();
+      queryRunner.lockedQb.getOne.mockResolvedValue({ roundId: 10 });
+      queryRunner.manager.findOneOrFail.mockResolvedValue(round);
+
+      await expect(
+        service.unapproveReport(
+          10,
+          { sub: 2, role: 'admin', branchId: 99 },
+          { reason: 'เหตุผลครบสิบตัวอักษรแน่นอน' },
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(queryRunner.rollbackTransaction).toHaveBeenCalled();
+    });
+
+    it('throws BadRequestException when job is Cancelled', async () => {
+      const round = baseRound();
+      round.job.status = 'Cancelled';
+      queryRunner.lockedQb.getOne.mockResolvedValue({ roundId: 10 });
+      queryRunner.manager.findOneOrFail.mockResolvedValue(round);
+
+      await expect(
+        service.unapproveReport(
+          10,
+          { sub: 1, role: 'super_admin' },
+          { reason: 'เหตุผลครบสิบตัวอักษรแน่นอน' },
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('throws BadRequestException when a subsequent round has already started', async () => {
+      const round = baseRound();
+      queryRunner.lockedQb.getOne.mockResolvedValue({ roundId: 10 });
+      queryRunner.manager.findOneOrFail.mockResolvedValue(round);
+      queryRunner.managerRoundRepo.find.mockResolvedValue([
+        {
+          roundId: 11,
+          roundNumber: 2,
+          status: 'SUBMITTED',
+          inspectedAt: new Date(),
+        },
+      ]);
+
+      await expect(
+        service.unapproveReport(
+          10,
+          { sub: 1, role: 'super_admin' },
+          { reason: 'เหตุผลครบสิบตัวอักษรแน่นอน' },
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('sends an anomaly alert to super_admin when unapproved more than 3 times', async () => {
+      const round = baseRound();
+      queryRunner.lockedQb.getOne.mockResolvedValue({ roundId: 10 });
+      queryRunner.manager.findOneOrFail.mockResolvedValue(round);
+      queryRunner.manager.count.mockResolvedValue(4);
+
+      await service.unapproveReport(
+        10,
+        { sub: 1, role: 'admin', branchId: 1 },
+        { reason: 'ยกเลิกอนุมัติซ้ำเพื่อแก้ไขข้อมูลรอบที่ 1' },
+      );
+
+      expect(notificationsService.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          recipientRole: 'super_admin',
+          jobId: 100,
+          roundId: 10,
+        }),
+      );
+    });
+  });
+
+  describe('getUnapprovePreview', () => {
+    it('returns canUnapprove=false with blockReason when a later round is already inspected', async () => {
+      roundsRepo.findOneOrFail.mockResolvedValue({
+        roundId: 10,
+        roundNumber: 1,
+        status: 'APPROVED',
+        approvedAt: new Date(),
+        job: { jobId: 100, status: 'Active', branchId: 1 },
+      });
+      roundsRepo.find.mockResolvedValue([
+        {
+          roundId: 11,
+          roundNumber: 2,
+          status: 'SCHEDULED',
+          inspectedAt: new Date(),
+        },
+      ]);
+
+      const preview = await service.getUnapprovePreview(10, {
+        sub: 1,
+        role: 'admin',
+        branchId: 1,
+      });
+
+      expect(preview.canUnapprove).toBe(false);
+      expect(preview.blockReason).toContain('รอบที่ 2');
+    });
+  });
+
+  describe('approveReport (revised)', () => {
+    it('passes isRevised=true to MailService when round was previously unapproved', async () => {
+      roundsRepo.findOneOrFail.mockResolvedValue({
+        roundId: 10,
+        roundNumber: 1,
+        status: 'SUBMITTED',
+        approvedAt: null,
+        job: {
+          jobId: 100,
+          projectName: 'บ้านพฤกษา',
+          status: 'Pending',
+          customer: {
+            fullName: 'คุณลูกค้า',
+            email: 'customer@example.com',
+            preferredLocale: 'th-TH',
+          },
+        },
+        teamMembers: [],
+      });
+      defectsRepo.count.mockResolvedValue(1);
+      approvalLogsRepo.count.mockResolvedValue(1);
+
+      await service.approveReport(10, { sub: 1, role: 'admin' });
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(mailService.sendApprovalEmail).toHaveBeenCalledWith(
+        expect.objectContaining({
+          isRevised: true,
         }),
       );
     });

@@ -8,17 +8,23 @@ import {
   Param,
   Delete,
   Query,
+  Req,
   UseGuards,
   UseInterceptors,
   UploadedFiles,
 } from '@nestjs/common';
 import { FileFieldsInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
-import { InspectionRoundsService } from './inspection-rounds.service';
+import {
+  InspectionRoundsService,
+  type RoundActorContext,
+} from './inspection-rounds.service';
 import { CreateInspectionRoundDto } from './dto/create-inspection-round.dto';
 import { UpdateInspectionRoundDto } from './dto/update-inspection-round.dto';
 import { UpdateJobInfoDto } from './dto/update-job-info.dto';
+import { UnapproveInspectionRoundDto } from './dto/unapprove-inspection-round.dto';
 import { AuthGuard } from 'src/auth/auth.guard';
+import { AdminGuard } from 'src/auth/admin.guard';
 import { RoundAccessGuard } from 'src/auth/round-access.guard';
 import { InspectorSelfOrAdminGuard } from 'src/auth/inspector-self-or-admin.guard';
 import { ReportsService, ReportLocale } from 'src/reports/reports.service';
@@ -123,8 +129,39 @@ export class InspectionRoundsController {
 
   @Patch(':id/approve')
   @UseGuards(RoundAccessGuard)
-  approve(@Param('id') id: string) {
-    return this.inspectionRoundsService.approveReport(+id);
+  approve(@Param('id') id: string, @Req() req?: { user?: RoundActorContext }) {
+    return this.inspectionRoundsService.approveReport(+id, req?.user);
+  }
+
+  // ตรวจสอบเงื่อนไขและคำเตือนก่อนเปิด Modal ยกเลิกอนุมัติ — เฉพาะ admin / super_admin เท่านั้น
+  @Get(':id/unapprove-preview')
+  @UseGuards(AuthGuard, AdminGuard)
+  getUnapprovePreview(
+    @Param('id') id: string,
+    @Req() req: { user?: RoundActorContext },
+  ) {
+    return this.inspectionRoundsService.getUnapprovePreview(+id, req.user);
+  }
+
+  // ยกเลิกอนุมัติรอบตรวจ — ห้ามใช้ RoundAccessGuard เพื่อป้องกันลูกค้า/ผู้รับเหมา/วิศวกรเรียกใช้
+  @Patch(':id/unapprove')
+  @UseGuards(AuthGuard, AdminGuard)
+  unapprove(
+    @Param('id') id: string,
+    @Body() dto: UnapproveInspectionRoundDto,
+    @Req() req: { user?: RoundActorContext },
+  ) {
+    return this.inspectionRoundsService.unapproveReport(+id, req.user, dto);
+  }
+
+  // ประวัติการอนุมัติและยกเลิกอนุมัติ (Audit Trail) — แสดงเฉพาะฝั่ง Admin เท่านั้น
+  @Get(':id/approval-logs')
+  @UseGuards(AuthGuard, AdminGuard)
+  getApprovalLogs(
+    @Param('id') id: string,
+    @Req() req: { user?: RoundActorContext },
+  ) {
+    return this.inspectionRoundsService.getApprovalLogs(+id, req.user);
   }
 
   @Patch(':id')
@@ -176,7 +213,7 @@ export class ProjectApprovalController {
 
   @Put(':id/approve')
   @UseGuards(RoundAccessGuard)
-  approve(@Param('id') id: string) {
-    return this.inspectionRoundsService.approveReport(+id);
+  approve(@Param('id') id: string, @Req() req?: { user?: RoundActorContext }) {
+    return this.inspectionRoundsService.approveReport(+id, req?.user);
   }
 }
