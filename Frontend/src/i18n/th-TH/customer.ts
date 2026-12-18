@@ -48,6 +48,9 @@ export default {
     stepCompleted: 'เสร็จสิ้น',
     today: 'วันนี้',
     yesterday: 'เมื่อวาน',
+    reportUnderRevisionTitle: 'รายงานรอบที่ {round} อยู่ระหว่างการปรับปรุงข้อมูล',
+    reportUnderRevisionDesc:
+      'ทีมงานกำลังปรับปรุงข้อมูลรายงานรอบนี้ ระบบจะเปิดให้ดาวน์โหลดไฟล์ PDF อีกครั้งเมื่ออนุมัติฉบับปรับปรุงเรียบร้อยแล้ว',
   },
   defectList: {
     roomCount: 'จำนวนห้อง',

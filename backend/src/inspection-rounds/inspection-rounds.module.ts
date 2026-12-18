@@ -6,6 +6,7 @@ import {
 } from './inspection-rounds.controller';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { InspectionRound } from './entities/inspection-round.entity';
+import { InspectionRoundApprovalLog } from './entities/inspection-round-approval-log.entity';
 import { Defect } from 'src/defects/entities/defect.entity';
 import { Assignment } from 'src/assignments/entities/assignment.entity';
 import { InspectionJobsModule } from 'src/inspection-jobs/inspection-jobs.module';
@@ -18,7 +19,12 @@ import { ContractorModule } from 'src/contractor/contractor.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([InspectionRound, Defect, Assignment]),
+    TypeOrmModule.forFeature([
+      InspectionRound,
+      InspectionRoundApprovalLog,
+      Defect,
+      Assignment,
+    ]),
     InspectionJobsModule,
     InspectionTeamMembersModule,
     UsersModule,

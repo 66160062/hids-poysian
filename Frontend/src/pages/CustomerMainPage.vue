@@ -29,6 +29,24 @@
         @click="review"
       />
 
+      <!-- แจ้งเตือนเมื่อรอบล่าสุดถูกยกเลิกอนุมัติและกำลังปรับปรุงรายงาน -->
+      <q-banner
+        v-if="isLatestRoundUnderRevision && latestRound"
+        dense
+        rounded
+        class="bg-amber-1 text-amber-10 q-mb-md"
+      >
+        <template #avatar>
+          <q-icon name="edit_note" color="amber-9" size="24px" />
+        </template>
+        <div class="text-weight-bold" style="font-size: 13px;">
+          {{ t('customer.main.reportUnderRevisionTitle', { round: latestRound.roundNumber }) }}
+        </div>
+        <div style="font-size: 12px; line-height: 1.45;">
+          {{ t('customer.main.reportUnderRevisionDesc') }}
+        </div>
+      </q-banner>
+
       <!-- Download Actions -->
       <div class="row q-col-gutter-sm q-mb-md">
         <div class="col-6">
@@ -36,6 +54,7 @@
             no-caps
             unelevated
             class="download-action download-action--solid full-width"
+            :disable="isLatestRoundUnderRevision"
             :loading="isLoadingExportAll"
             @click="handleExportAll"
           >
@@ -50,6 +69,7 @@
             no-caps
             unelevated
             class="download-action download-action--outline full-width"
+            :disable="isLatestRoundUnderRevision"
             :loading="isLoadingByCategory"
             @click="openCategoryDialog"
           >
@@ -717,6 +737,7 @@ const workflowSteps = computed(() => {
 
 interface ActivityLogResponse {
   activityId: number;
+  type?: string;
   color: 'green' | 'orange' | 'blue' | 'purple';
   title: string;
   sub?: string | null;
@@ -726,6 +747,12 @@ interface ActivityLogResponse {
 }
 
 const activityLogs = ref<ActivityLogResponse[]>([]);
+
+const isLatestRoundUnderRevision = computed(() => {
+  const round = latestRound.value;
+  if (!round || round.status === 'APPROVED') return false;
+  return activityLogs.value.some((log) => log.type === 'round_unapproved');
+});
 
 function formatUpdateDate(dateStr: string): string {
   const date = new Date(dateStr);

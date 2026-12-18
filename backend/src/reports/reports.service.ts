@@ -223,6 +223,12 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  // ยกเลิก debounce timer ที่ค้างอยู่ของรอบตรวจนี้ทั้ง TH และ EN (เช่นตอนยกเลิกอนุมัติแล้วล้าง PDF cache)
+  cancelPendingForRound(roundId: number): void {
+    this.cancelPending(roundId, 'th-TH');
+    this.cancelPending(roundId, 'en-US');
+  }
+
   private cancelPending(roundId: number, locale: ReportLocale): void {
     const key = this.cacheKey(roundId, locale);
     const pending = this.debounceTimers.get(key);

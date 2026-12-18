@@ -564,6 +564,48 @@
               </span>
               <q-icon name="chevron_right" size="24px" />
             </q-btn>
+
+            <div
+              v-if="unapproveFeedback?.roundId === round.id"
+              class="q-mt-sm"
+              role="status"
+            >
+              <q-banner dense rounded class="bg-amber-1 text-amber-10">
+                <template #avatar>
+                  <q-icon name="check_circle" color="amber-9" size="20px" />
+                </template>
+                <span style="font-size: 12px;">
+                  {{ t('adminJobs.unapprove.successInline', { number: round.roundNumber }) }}
+                </span>
+                <template #action>
+                  <q-btn flat dense icon="close" size="xs" @click="unapproveFeedback = null" />
+                </template>
+              </q-banner>
+            </div>
+
+            <div
+              v-if="round.statusKey === 'APPROVED' && isAdminRole"
+              class="row justify-end q-mt-sm"
+            >
+              <q-btn
+                outline
+                dense
+                no-caps
+                color="warning"
+                icon="undo"
+                :label="t('adminJobs.unapprove.buttonLabel')"
+                :loading="isUnapprovingRound && unapprovingRoundId === round.id"
+                class="q-px-sm"
+                style="border-radius: 8px; font-size: 12px;"
+                @click="onUnapproveRound(round)"
+              />
+            </div>
+
+            <RoundApprovalHistory
+              v-if="isAdminRole"
+              :round-id="round.id"
+              :refresh-key="approvalHistoryRefreshKey"
+            />
           </q-card>
         </div>
         <div class="q-mt-md">
@@ -867,13 +909,20 @@ import { formatThaiAddress } from 'src/utils/thaiAddress';
 import { coordinatorOf } from 'src/utils/coordinator';
 import { buildCustomerShareMessage } from 'src/utils/shareMessage';
 import { api } from 'src/boot/axios';
+import { isAxiosError } from 'axios';
+import { useAuthStore } from '../stores/useAuth';
+import { useInspectionStore } from '../stores/useInspection';
 import { useUserStore } from '../stores/useUser';
 import { useTeamStore } from '../stores/useTeam';
 import { useWorkListStore } from '../stores/useWorkList';
 import { createIconSpinner } from 'src/composables/useIconSpinner';
+import { UserRole } from 'src/models';
 import type { Defect, InspectionSummaryItem, InspectionRound, HousePlan } from 'src/models';
 import DefectReport from '../components/DefectReport.vue';
 import ConfirmActionDialog from '../components/ConfirmActionDialog.vue';
+import UnapproveRoundDialog from '../components/UnapproveRoundDialog.vue';
+import type { UnapproveDialogResult } from '../components/UnapproveRoundDialog.vue';
+import RoundApprovalHistory from '../components/RoundApprovalHistory.vue';
 import PlanPositionDialog from '../components/PlanPositionDialog.vue';
 import { useLocalizedField } from 'src/composables/useLocalizedField';
 import { buildGoogleMapsUrl, parseCoordinate } from 'src/composables/useMapLocation';
@@ -1703,6 +1752,8 @@ async function approveSelectedRound() {
       (round) => round.id === selectedRound.value?.id,
     );
     selectedRound.value = updatedRound ?? null;
+    approvalHistoryRefreshKey.value += 1;
+    unapproveFeedback.value = null;
 
     $q.notify({
       message: isJobClosed.value
@@ -1722,6 +1773,97 @@ async function approveSelectedRound() {
     });
   } finally {
     isApprovingRound.value = false;
+  }
+}
+
+const authStore = useAuthStore();
+const inspectionStore = useInspectionStore();
+const isAdminRole = computed(() => {
+  const role = authStore.currentUser?.role;
+  return role === UserRole.ADMIN || role === UserRole.SUPER_ADMIN;
+});
+const isUnapprovingRound = ref(false);
+const unapprovingRoundId = ref<number | null>(null);
+const unapproveFeedback = ref<{ roundId: number } | null>(null);
+const approvalHistoryRefreshKey = ref(0);
+
+interface UnapprovePreviewResponse {
+  canUnapprove: boolean;
+  blockReason: string | null;
+  contractorRepairedAfterApprovalCount: number;
+  unapproveCount: number;
+  willReopenJob: boolean;
+}
+
+async function onUnapproveRound(round: RoundView) {
+  isUnapprovingRound.value = true;
+  unapprovingRoundId.value = round.id;
+  try {
+    const previewRes = await api.get<UnapprovePreviewResponse>(
+      `/inspection-rounds/${round.id}/unapprove-preview`,
+    );
+    const preview = previewRes.data;
+    if (!preview.canUnapprove) {
+      $q.notify({
+        message: preview.blockReason || t('adminJobs.unapprove.previewFailedError'),
+        color: 'negative',
+        icon: 'error',
+        position: 'top',
+      });
+      return;
+    }
+
+    $q.dialog({
+      component: UnapproveRoundDialog,
+      componentProps: {
+        roundNumber: round.roundNumber,
+        willReopenJob: preview.willReopenJob,
+        contractorRepairedAfterApprovalCount: preview.contractorRepairedAfterApprovalCount,
+      },
+    }).onOk((payload: UnapproveDialogResult) => {
+      void executeUnapproveRound(round, payload);
+    });
+  } catch (error) {
+    const message =
+      (isAxiosError(error) && (error.response?.data as { message?: string } | undefined)?.message) ||
+      t('adminJobs.unapprove.previewFailedError');
+    $q.notify({
+      message,
+      color: 'negative',
+      icon: 'error',
+      position: 'top',
+    });
+  } finally {
+    isUnapprovingRound.value = false;
+    unapprovingRoundId.value = null;
+  }
+}
+
+async function executeUnapproveRound(round: RoundView, payload: UnapproveDialogResult) {
+  isUnapprovingRound.value = true;
+  unapprovingRoundId.value = round.id;
+  try {
+    await api.patch(`/inspection-rounds/${round.id}/unapprove`, payload);
+    const rounds = await fetchRounds();
+    applyRounds(rounds);
+    await fetchJobDetails();
+    // บังคับรีเฟรช cache ของรอบนี้เพื่อให้ useRoundLock ปลดล็อกหน้าแก้ไขทันที
+    await inspectionStore.getRound(round.id, { fresh: true }).catch(() => undefined);
+    approvalHistoryRefreshKey.value += 1;
+    unapproveFeedback.value = { roundId: round.id };
+  } catch (error) {
+    const message =
+      (isAxiosError(error) && (error.response?.data as { message?: string } | undefined)?.message) ||
+      t('adminJobs.unapprove.failedError');
+    $q.notify({
+      message,
+      color: 'negative',
+      icon: 'error',
+      position: 'top',
+    });
+  } finally {
+    isUnapprovingRound.value = false;
+    unapprovingRoundId.value = null;
   }
 }
 

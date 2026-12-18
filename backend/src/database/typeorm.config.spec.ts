@@ -4,6 +4,7 @@ import { AddFeedbackBatch202612Schema1764576000000 } from './migrations/17645760
 import { AddForeignKeyIndexes1764576001000 } from './migrations/1764576001000-AddForeignKeyIndexes';
 import { AddSummaryItemCustomValue1764576002000 } from './migrations/1764576002000-AddSummaryItemCustomValue';
 import { AddSummaryTemplateActiveAndOrder1764576003000 } from './migrations/1764576003000-AddSummaryTemplateActiveAndOrder';
+import { AddInspectionRoundApprovalLog1764576004000 } from './migrations/1764576004000-AddInspectionRoundApprovalLog';
 
 const makeEnvGetter =
   (env: Record<string, string | undefined>) =>
@@ -145,6 +146,7 @@ describe('buildTypeOrmOptions', () => {
         AddForeignKeyIndexes1764576001000,
         AddSummaryItemCustomValue1764576002000,
         AddSummaryTemplateActiveAndOrder1764576003000,
+        AddInspectionRoundApprovalLog1764576004000,
       ]),
     );
     expect(MIGRATIONS).toEqual([
@@ -152,6 +154,7 @@ describe('buildTypeOrmOptions', () => {
       AddForeignKeyIndexes1764576001000,
       AddSummaryItemCustomValue1764576002000,
       AddSummaryTemplateActiveAndOrder1764576003000,
+      AddInspectionRoundApprovalLog1764576004000,
     ]);
   });
 });

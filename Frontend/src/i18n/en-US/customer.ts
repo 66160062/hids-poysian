@@ -48,6 +48,9 @@ export default {
     stepCompleted: 'Completed',
     today: 'Today',
     yesterday: 'Yesterday',
+    reportUnderRevisionTitle: 'Report for Round {round} is under revision',
+    reportUnderRevisionDesc:
+      'Our team is updating this report. PDF download will be available again once the revised report is approved.',
   },
   defectList: {
     roomCount: 'Rooms',

@@ -8,16 +8,32 @@ export interface ApprovalEmailData {
   projectName: string;
   roundNumber: number;
   tokenUrl: string;
+  isRevised?: boolean;
 }
 
 export function buildApprovalEmailHtml(data: ApprovalEmailData): string {
+  const isRevised = Boolean(data.isRevised);
+  const titleText = isRevised
+    ? 'รายงานตรวจบ้านฉบับปรับปรุงผ่านการอนุมัติ'
+    : 'รายงานตรวจบ้านผ่านการอนุมัติ';
+  const bannerHeading = isRevised
+    ? 'ผ่านการอนุมัติแล้ว (ฉบับปรับปรุง / Revised)'
+    : 'ผ่านการอนุมัติแล้ว';
+  const bannerSub = isRevised
+    ? 'รายงานตรวจบ้านฉบับปรับปรุงของคุณได้รับการอนุมัติเรียบร้อยแล้ว กรุณาใช้ไฟล์ฉบับนี้เป็นข้อมูลอ้างอิงล่าสุด'
+    : 'รายงานตรวจบ้านของคุณได้รับการอนุมัติเรียบร้อยแล้ว';
+  const introText = isRevised
+    ? 'ทางทีมตรวจบ้าน POYSIAN ขอแจ้งให้ทราบว่ามีการปรับปรุงข้อมูลรายงานตรวจบ้านของคุณและผ่านการอนุมัติเรียบร้อยแล้ว กรุณาใช้รายงานฉบับปรับปรุงตามลิงก์หรือไฟล์แนบด้านล่างแทนฉบับก่อนหน้า'
+    : 'ทางทีมตรวจบ้าน POYSIAN ขอแจ้งให้ทราบว่ารายงานตรวจบ้านของคุณได้ผ่านการอนุมัติแล้ว คุณสามารถดูรายละเอียดรายงานได้ตามลิงก์ด้านล่าง';
+  const statusBadge = isRevised ? 'อนุมัติแล้ว (ฉบับปรับปรุง)' : 'อนุมัติแล้ว';
+
   return `
 <!DOCTYPE html>
 <html lang="th">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>รายงานตรวจบ้านผ่านการอนุมัติ</title>
+  <title>${titleText}</title>
 </head>
 <body style="margin: 0; padding: 0; background-color: #f0f4f8; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color: #f0f4f8; padding: 32px 16px;">
@@ -41,8 +57,8 @@ export function buildApprovalEmailHtml(data: ApprovalEmailData): string {
                 <tr>
                   <td style="padding: 16px 20px; text-align: center;">
                     <div style="font-size: 28px; margin-bottom: 4px;">✅</div>
-                    <div style="color: #2e7d32; font-size: 16px; font-weight: 700;">ผ่านการอนุมัติแล้ว</div>
-                    <div style="color: #388e3c; font-size: 13px; margin-top: 4px;">รายงานตรวจบ้านของคุณได้รับการอนุมัติเรียบร้อยแล้ว</div>
+                    <div style="color: #2e7d32; font-size: 16px; font-weight: 700;">${bannerHeading}</div>
+                    <div style="color: #388e3c; font-size: 13px; margin-top: 4px;">${bannerSub}</div>
                   </td>
                 </tr>
               </table>
@@ -57,8 +73,7 @@ export function buildApprovalEmailHtml(data: ApprovalEmailData): string {
               </p>
 
               <p style="margin: 0 0 20px; color: #546e7a; font-size: 14px; line-height: 1.6;">
-                ทางทีมตรวจบ้าน POYSIAN ขอแจ้งให้ทราบว่ารายงานตรวจบ้านของคุณได้ผ่านการอนุมัติแล้ว
-                คุณสามารถดูรายละเอียดรายงานได้ตามลิงก์ด้านล่าง
+                ${introText}
               </p>
 
               <!-- Info Table -->
@@ -77,7 +92,7 @@ export function buildApprovalEmailHtml(data: ApprovalEmailData): string {
                       <tr>
                         <td style="padding: 6px 0; color: #78909c; font-size: 13px;">สถานะ</td>
                         <td style="padding: 6px 0;">
-                          <span style="display: inline-block; background-color: #4caf50; color: white; padding: 3px 12px; border-radius: 20px; font-size: 12px; font-weight: 600;">อนุมัติแล้ว</span>
+                          <span style="display: inline-block; background-color: #4caf50; color: white; padding: 3px 12px; border-radius: 20px; font-size: 12px; font-weight: 600;">${statusBadge}</span>
                         </td>
                       </tr>
                     </table>

@@ -55,7 +55,7 @@ export class InspectionRound {
   contractorTokenExpiredAt!: Date;
 
   @Column({ type: 'timestamp', nullable: true })
-  approvedAt!: Date;
+  approvedAt!: Date | null;
 
   @Column({ type: 'varchar', length: 64, nullable: true })
   lastPdfHash!: string | null;
