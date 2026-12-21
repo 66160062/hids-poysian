@@ -18,6 +18,8 @@ export function roundStatusCode(status: string): JobStatusCode {
       return 'COMPLETED';
     case 'SUBMITTED':
       return 'PENDING_APPROVAL';
+    case 'CANCELLED':
+      return 'CANCELLED';
     case 'SCHEDULED':
     default:
       return 'IN_PROGRESS';

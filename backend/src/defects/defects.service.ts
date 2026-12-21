@@ -35,12 +35,12 @@ type LinkTokenPayload = {
   role: string;
 };
 
-// รอบตรวจที่ยื่นอนุมัติ (หรืออนุมัติแล้ว) ห้ามแก้ไข/ลบ defect — ต้องตรงกับ LOCKED_STATUSES ฝั่ง frontend (useRoundLock.ts)
-const LOCKED_ROUND_STATUSES = ['SUBMITTED', 'APPROVED'];
+// รอบตรวจที่ยื่นอนุมัติ อนุมัติแล้ว หรือยกเลิกแล้ว ห้ามแก้ไข/ลบ defect — ต้องตรงกับ LOCKED_STATUSES ฝั่ง frontend (useRoundLock.ts)
+const LOCKED_ROUND_STATUSES = ['SUBMITTED', 'APPROVED', 'CANCELLED'];
 
 // แอดมินคือคนตรวจทานรอบที่ inspector ยื่นมาก่อนกดอนุมัติ จึงยังแก้ตอน SUBMITTED ได้
-// แต่พออนุมัติแล้วล็อกเหมือนกันทุก role เพราะรายงานส่งถึงลูกค้าไปแล้ว
-const ADMIN_LOCKED_ROUND_STATUSES = ['APPROVED'];
+// แต่พออนุมัติแล้วหรือยกเลิกแล้วล็อกเหมือนกันทุก role
+const ADMIN_LOCKED_ROUND_STATUSES = ['APPROVED', 'CANCELLED'];
 
 // สัดส่วนซ่อมเสร็จที่ยิงแจ้งเตือนแอดมิน (ยิงครั้งเดียวต่อรอบ กันสแปม — ดู repairAlertSentAt บน InspectionRound)
 const REPAIR_ALERT_THRESHOLD = 0.8;
@@ -163,6 +163,9 @@ export class DefectsService {
       : LOCKED_ROUND_STATUSES;
 
     if (lockedStatuses.includes(roundStatus)) {
+      if (roundStatus === 'CANCELLED') {
+        throw new ForbiddenException('Round is cancelled and cannot be edited');
+      }
       throw new ForbiddenException(
         isAdmin
           ? 'Round is approved and cannot be edited'

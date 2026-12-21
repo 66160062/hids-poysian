@@ -14,6 +14,7 @@ import { AiSummaryService } from 'src/ai-summary/ai-summary.service';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { UnapproveInspectionRoundDto } from './dto/unapprove-inspection-round.dto';
+import { CancelInspectionRoundDto } from './dto/cancel-inspection-round.dto';
 
 describe('InspectionRoundsController', () => {
   let controller: InspectionRoundsController;
@@ -26,6 +27,8 @@ describe('InspectionRoundsController', () => {
       | 'approveReport'
       | 'getUnapprovePreview'
       | 'unapproveReport'
+      | 'getCancelPreview'
+      | 'cancelRound'
       | 'getApprovalLogs'
       | 'confirmInspection'
       | 'confirmSummary'
@@ -47,6 +50,8 @@ describe('InspectionRoundsController', () => {
       approveReport: jest.fn(),
       getUnapprovePreview: jest.fn(),
       unapproveReport: jest.fn(),
+      getCancelPreview: jest.fn(),
+      cancelRound: jest.fn(),
       getApprovalLogs: jest.fn(),
       confirmInspection: jest.fn(),
       confirmSummary: jest.fn(),
@@ -219,5 +224,55 @@ describe('InspectionRoundsController', () => {
     });
     expect(await validate(validDto)).toHaveLength(0);
     expect(validDto.reason).toBe('พบรายการ defect ตกหล่นในห้องน้ำ');
+  });
+
+  it('guards cancel and cancel-preview with AuthGuard + AdminGuard (never RoundAccessGuard)', () => {
+    for (const methodName of ['cancel', 'getCancelPreview'] as const) {
+      const descriptor = Object.getOwnPropertyDescriptor(
+        InspectionRoundsController.prototype,
+        methodName,
+      );
+      const guards = Reflect.getMetadata(
+        GUARDS_METADATA,
+        descriptor?.value as object,
+      ) as unknown[];
+      expect(guards).toContain(AuthGuard);
+      expect(guards).toContain(AdminGuard);
+      expect(guards).not.toContain(RoundAccessGuard);
+    }
+  });
+
+  it('forwards actor and dto to service.cancelRound and getCancelPreview', async () => {
+    const actor = { sub: 1, role: 'admin', branchId: 2 };
+    const dto = { reason: 'กดเปิดรอบตรวจผิดวัน ต้องนัดหมายใหม่' };
+    service.cancelRound.mockResolvedValue({
+      roundId: 4,
+      status: 'CANCELLED',
+    } as never);
+    service.getCancelPreview.mockResolvedValue({ canCancel: true } as never);
+
+    await controller.getCancelPreview('4', { user: actor });
+    expect(service.getCancelPreview).toHaveBeenCalledWith(4, actor);
+
+    await controller.cancel('4', dto, { user: actor });
+    expect(service.cancelRound).toHaveBeenCalledWith(4, actor, dto);
+  });
+
+  it('validates CancelInspectionRoundDto reason (trims whitespace, enforces 10-500 chars)', async () => {
+    const blankDto = plainToInstance(CancelInspectionRoundDto, {
+      reason: '           ',
+    });
+    expect(await validate(blankDto)).not.toHaveLength(0);
+
+    const shortDto = plainToInstance(CancelInspectionRoundDto, {
+      reason: '  ผิดวัน  ',
+    });
+    expect(await validate(shortDto)).not.toHaveLength(0);
+
+    const validDto = plainToInstance(CancelInspectionRoundDto, {
+      reason: '  กดเปิดรอบตรวจผิดวัน ต้องเลื่อนไปวันเสาร์  ',
+    });
+    expect(await validate(validDto)).toHaveLength(0);
+    expect(validDto.reason).toBe('กดเปิดรอบตรวจผิดวัน ต้องเลื่อนไปวันเสาร์');
   });
 });

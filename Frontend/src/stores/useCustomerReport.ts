@@ -57,6 +57,7 @@ type AnswerItemResponse = SummaryItemResponse & { option: NonNullable<SummaryIte
 interface RoundResponse {
   roundId: number
   roundNumber: number
+  status?: string
 }
 
 // ── Composable ────────────────────────────────────────────────────────────────
@@ -73,7 +74,8 @@ export function useReport() {
       const { data: rounds } = await api.get<RoundResponse[]>(`/daily-reports/${jobId}/rounds`, {
         params,
       })
-      const latestRound = rounds[rounds.length - 1]
+      const activeRounds = rounds.filter((r) => r.status !== 'CANCELLED')
+      const latestRound = activeRounds[activeRounds.length - 1]
       if (!latestRound) {
         reportSections.splice(0, reportSections.length)
         return

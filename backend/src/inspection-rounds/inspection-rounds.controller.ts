@@ -23,6 +23,7 @@ import { CreateInspectionRoundDto } from './dto/create-inspection-round.dto';
 import { UpdateInspectionRoundDto } from './dto/update-inspection-round.dto';
 import { UpdateJobInfoDto } from './dto/update-job-info.dto';
 import { UnapproveInspectionRoundDto } from './dto/unapprove-inspection-round.dto';
+import { CancelInspectionRoundDto } from './dto/cancel-inspection-round.dto';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { AdminGuard } from 'src/auth/admin.guard';
 import { RoundAccessGuard } from 'src/auth/round-access.guard';
@@ -152,6 +153,27 @@ export class InspectionRoundsController {
     @Req() req: { user?: RoundActorContext },
   ) {
     return this.inspectionRoundsService.unapproveReport(+id, req.user, dto);
+  }
+
+  // ตรวจสอบเงื่อนไขและคำเตือนก่อนเปิด Modal ยกเลิกรอบตรวจ — เฉพาะ admin / super_admin เท่านั้น
+  @Get(':id/cancel-preview')
+  @UseGuards(AuthGuard, AdminGuard)
+  getCancelPreview(
+    @Param('id') id: string,
+    @Req() req: { user?: RoundActorContext },
+  ) {
+    return this.inspectionRoundsService.getCancelPreview(+id, req.user);
+  }
+
+  // ยกเลิกรอบตรวจ (เช่นกรณีเปิดรอบผิดวัน) — ห้ามใช้ RoundAccessGuard เพื่อป้องกันลูกค้า/ผู้รับเหมา/วิศวกรเรียกใช้
+  @Patch(':id/cancel')
+  @UseGuards(AuthGuard, AdminGuard)
+  cancel(
+    @Param('id') id: string,
+    @Body() dto: CancelInspectionRoundDto,
+    @Req() req: { user?: RoundActorContext },
+  ) {
+    return this.inspectionRoundsService.cancelRound(+id, req.user, dto);
   }
 
   // ประวัติการอนุมัติและยกเลิกอนุมัติ (Audit Trail) — แสดงเฉพาะฝั่ง Admin เท่านั้น

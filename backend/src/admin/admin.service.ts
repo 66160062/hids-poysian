@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, Between, FindOptionsWhere, In } from 'typeorm';
+import { Repository, Between, FindOptionsWhere, In, Not } from 'typeorm';
 import { InspectionJob } from '../inspection-jobs/entities/inspection-job.entity';
 import { InspectionRound } from '../inspection-rounds/entities/inspection-round.entity';
 import { Defect, DefectStatus } from '../defects/entities/defect.entity';
@@ -178,10 +178,12 @@ export class AdminService {
     const roundWhere: FindOptionsWhere<InspectionRound> = selectedBranchId
       ? {
           scheduledDate: Between(startOfMonth, endOfMonth),
+          status: Not('CANCELLED'),
           job: { branchId: selectedBranchId },
         }
       : {
           scheduledDate: Between(startOfMonth, endOfMonth),
+          status: Not('CANCELLED'),
         };
 
     const rounds: InspectionRound[] = await this.roundsRepo.find({
@@ -243,13 +245,18 @@ export class AdminService {
     // ========================================
     const tasks: DashboardTaskItem[] = recentJobs.map(
       (job: InspectionJob): DashboardTaskItem => {
-        // ค้นหารอบตรวจล่าสุดเพื่อดึงข้อมูล (เรียงจาก id มากไปน้อย)
+        // ค้นหารอบตรวจล่าสุดที่ไม่ถูกยกเลิกเพื่อดึงข้อมูล (เรียงจาก id มากไปน้อย)
         let latestRound: InspectionRound | null = null;
         if (job.rounds && job.rounds.length > 0) {
-          const sortedRounds = [...job.rounds].sort(
-            (a, b) => b.roundId - a.roundId,
+          const activeRounds = job.rounds.filter(
+            (r) => r.status !== 'CANCELLED',
           );
-          latestRound = sortedRounds[0];
+          if (activeRounds.length > 0) {
+            const sortedRounds = [...activeRounds].sort(
+              (a, b) => b.roundId - a.roundId,
+            );
+            latestRound = sortedRounds[0];
+          }
         }
 
         const statusMapping = latestRound
@@ -490,10 +497,13 @@ export class AdminService {
     const latestRoundMap = new Map<number, InspectionRound>();
     for (const job of allJobs) {
       if (job.rounds && job.rounds.length > 0) {
-        const sortedRounds = [...job.rounds].sort(
-          (a, b) => b.roundNumber - a.roundNumber || b.roundId - a.roundId,
-        );
-        latestRoundMap.set(job.jobId, sortedRounds[0]);
+        const activeRounds = job.rounds.filter((r) => r.status !== 'CANCELLED');
+        if (activeRounds.length > 0) {
+          const sortedRounds = [...activeRounds].sort(
+            (a, b) => b.roundNumber - a.roundNumber || b.roundId - a.roundId,
+          );
+          latestRoundMap.set(job.jobId, sortedRounds[0]);
+        }
       }
     }
 

@@ -4,9 +4,10 @@ import { useInspectionStore } from 'src/stores/useInspection'
 import { UserRole } from 'src/models'
 
 // รอบตรวจที่ยื่นอนุมัติแล้ว inspector แก้ต่อไม่ได้ แต่แอดมินยังตรวจทาน/แก้ได้จนกว่าจะกดอนุมัติ
+// รอบที่ยกเลิกแล้ว (CANCELLED) ล็อกเหมือนกันทุก role
 // สองชุดนี้ต้องตรงกับ LOCKED_ROUND_STATUSES / ADMIN_LOCKED_ROUND_STATUSES ฝั่ง backend (defects.service.ts)
-const LOCKED_STATUSES = ['SUBMITTED', 'APPROVED']
-const ADMIN_LOCKED_STATUSES = ['APPROVED']
+const LOCKED_STATUSES = ['SUBMITTED', 'APPROVED', 'CANCELLED']
+const ADMIN_LOCKED_STATUSES = ['APPROVED', 'CANCELLED']
 
 export function useRoundLock(roundId: string | number) {
   const isLocked = ref(false)

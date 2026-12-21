@@ -19,12 +19,8 @@
         <div v-for="log in logs" :key="log.logId" class="approval-history__item">
           <div class="row items-center justify-between no-wrap q-gutter-x-xs">
             <q-badge
-              :color="log.action === 'UNAPPROVED' ? 'orange-8' : 'positive'"
-              :label="
-                log.action === 'UNAPPROVED'
-                  ? t('adminJobs.unapprove.historyActionUnapproved')
-                  : t('adminJobs.unapprove.historyActionApproved')
-              "
+              :color="actionBadgeColor(log.action)"
+              :label="actionBadgeLabel(log.action)"
               class="text-weight-bold"
             />
             <span class="text-caption text-grey-6">{{ formatDateTime(log.createdAt) }}</span>
@@ -56,13 +52,25 @@ import { api } from 'src/boot/axios';
 
 interface ApprovalLogItem {
   logId: number;
-  action: 'APPROVED' | 'UNAPPROVED';
+  action: 'APPROVED' | 'UNAPPROVED' | 'CANCELLED';
   actorName: string | null;
   actorRole: string | null;
   reason: string | null;
   previousRoundStatus: string;
   newRoundStatus: string;
   createdAt: string;
+}
+
+function actionBadgeColor(action: ApprovalLogItem['action']): string {
+  if (action === 'CANCELLED') return 'negative';
+  if (action === 'UNAPPROVED') return 'orange-8';
+  return 'positive';
+}
+
+function actionBadgeLabel(action: ApprovalLogItem['action']): string {
+  if (action === 'CANCELLED') return t('adminJobs.unapprove.historyActionCancelled');
+  if (action === 'UNAPPROVED') return t('adminJobs.unapprove.historyActionUnapproved');
+  return t('adminJobs.unapprove.historyActionApproved');
 }
 
 const props = defineProps<{

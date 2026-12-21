@@ -582,7 +582,8 @@ const customerFields = computed<FieldRow[]>(() => {
   ];
 });
 
-const latestRound = computed(() => rounds.value[rounds.value.length - 1]);
+const activeRounds = computed(() => rounds.value.filter((r) => r.status !== 'CANCELLED'));
+const latestRound = computed(() => activeRounds.value[activeRounds.value.length - 1]);
 
 // ── PDF Export ───────────────────────────────────────────────────────────
 const pdfRound = ref<InspectionRound | null>(null);

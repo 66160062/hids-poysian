@@ -32,6 +32,7 @@ function createQueryRunnerMock() {
   };
   const managerRoundRepo = {
     find: jest.fn().mockResolvedValue([]),
+    findOne: jest.fn().mockResolvedValue(null),
   };
   return {
     connect: jest.fn(),
@@ -45,6 +46,7 @@ function createQueryRunnerMock() {
       create: jest.fn((_entity, value) => value),
       save: jest.fn((value) => value),
       find: jest.fn().mockResolvedValue([]),
+      findOne: jest.fn().mockResolvedValue(null),
       findOneByOrFail: jest.fn(),
       findOneOrFail: jest.fn(),
       count: jest.fn().mockResolvedValue(1),
@@ -902,6 +904,253 @@ describe('InspectionRoundsService', () => {
           isRevised: true,
         }),
       );
+    });
+  });
+
+  describe('cancelRound', () => {
+    const baseScheduledRound = () => ({
+      roundId: 20,
+      roundNumber: 1,
+      status: 'SCHEDULED',
+      scheduledDate: new Date('2026-12-25T09:00:00Z'),
+      approvedAt: null,
+      inspectedAt: null,
+      lastPdfHash: 'hash-th',
+      lastPdfUrl: 'https://cdn/th.pdf',
+      lastPdfGeneratedAt: new Date('2026-12-20T09:00:00Z'),
+      lastPdfHashEn: 'hash-en',
+      lastPdfUrlEn: 'https://cdn/en.pdf',
+      lastPdfGeneratedAtEn: new Date('2026-12-20T09:05:00Z'),
+      job: {
+        jobId: 200,
+        projectName: 'บ้านพฤกษา',
+        projectNameEn: 'Baan Pruksa',
+        status: 'Active',
+        branchId: 1,
+      },
+      teamMembers: [{ inspector: { id: 7 } }],
+    });
+
+    it('cancels a SCHEDULED round, reverts job to Draft when no other active rounds remain, clears PDF caches, logs audit + neutral activity + staff notifications', async () => {
+      const round = baseScheduledRound();
+      queryRunner.lockedQb.getOne.mockResolvedValue({ roundId: 20 });
+      queryRunner.manager.findOneOrFail.mockResolvedValue(round);
+      queryRunner.managerRoundRepo.findOne.mockResolvedValue(null);
+      queryRunner.manager.count.mockResolvedValue(0);
+
+      const result = await service.cancelRound(
+        20,
+        { sub: 1, role: 'admin', branchId: 1 },
+        { reason: 'กดเปิดรอบตรวจผิดวัน ต้องนัดหมายใหม่' },
+      );
+
+      expect(result.status).toBe('CANCELLED');
+      expect(result.lastPdfHash).toBeNull();
+      expect(result.lastPdfUrl).toBeNull();
+      expect(result.lastPdfHashEn).toBeNull();
+      expect(result.lastPdfUrlEn).toBeNull();
+      expect(round.job.status).toBe('Draft');
+      expect(reportsService.cancelPendingForRound).toHaveBeenCalledWith(20);
+
+      expect(queryRunner.manager.create).toHaveBeenCalledWith(
+        InspectionRoundApprovalLog,
+        expect.objectContaining({
+          action: ApprovalLogAction.CANCELLED,
+          reason: 'กดเปิดรอบตรวจผิดวัน ต้องนัดหมายใหม่',
+          previousRoundStatus: 'SCHEDULED',
+          newRoundStatus: 'CANCELLED',
+          previousJobStatus: 'Active',
+          newJobStatus: 'Draft',
+        }),
+      );
+
+      expect(activityLogsService.log).toHaveBeenCalledWith(
+        200,
+        expect.objectContaining({
+          type: 'round_cancelled',
+          title: 'ยกเลิกนัดหมายตรวจรอบที่ 1',
+        }),
+        20,
+      );
+      // ห้ามรั่วไหลเหตุผลภายในของแอดมินไปยัง ActivityLog ของลูกค้า
+      expect(
+        JSON.stringify(activityLogsService.log.mock.calls[0]),
+      ).not.toContain('กดเปิดรอบตรวจผิดวัน');
+
+      expect(notificationsService.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          recipientRole: 'admin',
+          jobId: 200,
+          roundId: 20,
+        }),
+      );
+      expect(notificationsService.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          recipientUserId: 7,
+          jobId: 200,
+          roundId: 20,
+        }),
+      );
+    });
+
+    it('reverts Pending job back to Active when cancelling a SUBMITTED round that has a prior non-cancelled round', async () => {
+      const round = baseScheduledRound();
+      round.roundNumber = 2;
+      round.status = 'SUBMITTED';
+      round.job.status = 'Pending';
+      queryRunner.lockedQb.getOne.mockResolvedValue({ roundId: 20 });
+      queryRunner.manager.findOneOrFail.mockResolvedValue(round);
+      queryRunner.managerRoundRepo.findOne.mockResolvedValue(null);
+      queryRunner.manager.count.mockResolvedValue(1);
+
+      await service.cancelRound(
+        20,
+        { sub: 1, role: 'admin', branchId: 1 },
+        { reason: 'สร้างรอบตรวจซ้ำซ้อนโดยไม่ได้ตั้งใจ' },
+      );
+
+      expect(round.status).toBe('CANCELLED');
+      expect(round.job.status).toBe('Active');
+    });
+
+    it('throws ConflictException when round is already CANCELLED', async () => {
+      const round = baseScheduledRound();
+      round.status = 'CANCELLED';
+      queryRunner.lockedQb.getOne.mockResolvedValue({ roundId: 20 });
+      queryRunner.manager.findOneOrFail.mockResolvedValue(round);
+
+      await expect(
+        service.cancelRound(
+          20,
+          { sub: 1, role: 'admin', branchId: 1 },
+          { reason: 'กดเปิดรอบตรวจผิดวัน ต้องนัดหมายใหม่' },
+        ),
+      ).rejects.toBeInstanceOf(ConflictException);
+    });
+
+    it('throws BadRequestException when round is APPROVED (must unapprove first)', async () => {
+      const round = baseScheduledRound();
+      round.status = 'APPROVED';
+      queryRunner.lockedQb.getOne.mockResolvedValue({ roundId: 20 });
+      queryRunner.manager.findOneOrFail.mockResolvedValue(round);
+
+      await expect(
+        service.cancelRound(
+          20,
+          { sub: 1, role: 'admin', branchId: 1 },
+          { reason: 'กดเปิดรอบตรวจผิดวัน ต้องนัดหมายใหม่' },
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('throws ForbiddenException when branch admin tries to cancel a round from another branch', async () => {
+      const round = baseScheduledRound();
+      round.job.branchId = 2;
+      queryRunner.lockedQb.getOne.mockResolvedValue({ roundId: 20 });
+      queryRunner.manager.findOneOrFail.mockResolvedValue(round);
+
+      await expect(
+        service.cancelRound(
+          20,
+          { sub: 1, role: 'admin', branchId: 1 },
+          { reason: 'กดเปิดรอบตรวจผิดวัน ต้องนัดหมายใหม่' },
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('throws BadRequestException when a subsequent non-cancelled round exists', async () => {
+      const round = baseScheduledRound();
+      queryRunner.lockedQb.getOne.mockResolvedValue({ roundId: 20 });
+      queryRunner.manager.findOneOrFail.mockResolvedValue(round);
+      queryRunner.managerRoundRepo.findOne.mockResolvedValue({
+        roundId: 21,
+        roundNumber: 2,
+        status: 'SCHEDULED',
+      });
+
+      await expect(
+        service.cancelRound(
+          20,
+          { sub: 1, role: 'super_admin' },
+          { reason: 'กดเปิดรอบตรวจผิดวัน ต้องนัดหมายใหม่' },
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+  });
+
+  describe('getCancelPreview', () => {
+    it('returns canCancel=true with warnings when round is SUBMITTED and has defects', async () => {
+      roundsRepo.findOneOrFail.mockResolvedValue({
+        roundId: 20,
+        roundNumber: 1,
+        status: 'SUBMITTED',
+        inspectedAt: new Date('2026-12-20T10:00:00Z'),
+        scheduledDate: new Date('2026-12-25T09:00:00Z'),
+        job: { jobId: 200, status: 'Pending', branchId: 1 },
+      });
+      roundsRepo.findOne.mockResolvedValue(null);
+      defectsRepo.count.mockResolvedValue(3);
+
+      const preview = await service.getCancelPreview(20, {
+        sub: 1,
+        role: 'admin',
+        branchId: 1,
+      });
+
+      expect(preview.canCancel).toBe(true);
+      expect(preview.blockReason).toBeNull();
+      expect(preview.isSubmitted).toBe(true);
+      expect(preview.hasInspectionData).toBe(true);
+      expect(preview.defectCount).toBe(3);
+    });
+
+    it('returns canCancel=false with blockReason when round is APPROVED', async () => {
+      roundsRepo.findOneOrFail.mockResolvedValue({
+        roundId: 20,
+        roundNumber: 1,
+        status: 'APPROVED',
+        inspectedAt: new Date(),
+        scheduledDate: new Date(),
+        job: { jobId: 200, status: 'Active', branchId: 1 },
+      });
+      defectsRepo.count.mockResolvedValue(0);
+
+      const preview = await service.getCancelPreview(20, {
+        sub: 1,
+        role: 'admin',
+        branchId: 1,
+      });
+
+      expect(preview.canCancel).toBe(false);
+      expect(preview.blockReason).toContain('อนุมัติแล้ว');
+    });
+  });
+
+  describe('cancelled round mutation guards', () => {
+    it('rejects confirmInspection, confirmSummary, submit, and update on a CANCELLED round', async () => {
+      roundsRepo.findOneByOrFail.mockResolvedValue({
+        roundId: 20,
+        status: 'CANCELLED',
+        isBackdated: false,
+      });
+      roundsRepo.findOneOrFail.mockResolvedValue({
+        roundId: 20,
+        status: 'CANCELLED',
+        job: { jobId: 200, inspectionType: 'DEFECT_INSPECTION' },
+      });
+
+      await expect(service.confirmInspection(20)).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      await expect(service.confirmSummary(20)).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      await expect(service.submit(20)).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      await expect(
+        service.update(20, { status: 'SCHEDULED' }),
+      ).rejects.toBeInstanceOf(BadRequestException);
     });
   });
 });

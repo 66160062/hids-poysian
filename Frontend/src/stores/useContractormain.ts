@@ -87,6 +87,7 @@ interface DefectResponse {
 
 interface RoundResponse {
   roundId: number;
+  status?: string;
 }
 
 interface JobResponse {
@@ -166,8 +167,9 @@ export const useContractorRepair = defineStore('contractorRepair', () => {
         api.get<RoundResponse[]>(`/daily-reports/${jobId}/rounds`, { params }),
       ]);
       contractorId.value = job.contractor?.contractorId ?? null;
-      // roundsData มาเรียงตาม roundNumber ASC — เอาเฉพาะรอบล่าสุด ไม่รวมรอบก่อนหน้า
-      const latestRound = roundsData[roundsData.length - 1];
+      // roundsData มาเรียงตาม roundNumber ASC — เอาเฉพาะรอบล่าสุดที่ไม่ถูกยกเลิก ไม่รวมรอบก่อนหน้า
+      const activeRounds = roundsData.filter((r) => r.status !== 'CANCELLED');
+      const latestRound = activeRounds[activeRounds.length - 1];
       const { data: defects } = latestRound
         ? await api.get<DefectResponse[]>(`/defects/round/${latestRound.roundId}`, { params })
         : { data: [] as DefectResponse[] };
