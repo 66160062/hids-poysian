@@ -75,6 +75,7 @@ interface DefectResponse {
 
 interface RoundResponse {
   roundId: number
+  status?: string
 }
 
 // ── Composable ───────────────────────────────────────────────────────────────
@@ -91,8 +92,9 @@ export function useDefectList() {
         params,
       })
 
-      // rounds มาเรียงตาม roundNumber ASC — เอาเฉพาะรอบล่าสุด ไม่รวมรอบก่อนหน้า
-      const latestRound = rounds[rounds.length - 1]
+      // rounds มาเรียงตาม roundNumber ASC — เอาเฉพาะรอบล่าสุดที่ไม่ถูกยกเลิก ไม่รวมรอบก่อนหน้า
+      const activeRounds = rounds.filter((r) => r.status !== 'CANCELLED')
+      const latestRound = activeRounds[activeRounds.length - 1]
       const { data: defects } = latestRound
         ? await api.get<DefectResponse[]>(`/defects/round/${latestRound.roundId}`, { params })
         : { data: [] as DefectResponse[] }

@@ -222,7 +222,11 @@
               no-caps
               align="between"
               style="border-radius: 10px; height: 44px;"
-              :disable="round.statusKey === 'SCHEDULED' || round.statusKey === 'DRAFT'"
+              :disable="
+                round.statusKey === 'SCHEDULED' ||
+                round.statusKey === 'DRAFT' ||
+                round.statusKey === 'CANCELLED'
+              "
               @click="handleViewReport(round)"
             >
               <span class="text-weight-bold q-ml-sm">
@@ -250,10 +254,33 @@
             </div>
 
             <div
-              v-if="round.statusKey === 'APPROVED' && isAdminRole"
-              class="row justify-end q-mt-sm"
+              v-if="cancelFeedback?.roundId === round.id"
+              class="q-mt-sm"
+              role="status"
+            >
+              <q-banner dense rounded class="bg-red-1 text-red-10">
+                <template #avatar>
+                  <q-icon name="event_busy" color="negative" size="20px" />
+                </template>
+                <span style="font-size: 12px;">
+                  {{ t('adminJobs.cancelRound.successInline', { number: round.roundNumber }) }}
+                </span>
+                <template #action>
+                  <q-btn flat dense icon="close" size="xs" @click="cancelFeedback = null" />
+                </template>
+              </q-banner>
+            </div>
+
+            <div
+              v-if="
+                isAdminRole &&
+                (round.statusKey === 'APPROVED' ||
+                  (round.statusKey !== 'CANCELLED' && jobData?.status !== 'Completed'))
+              "
+              class="row justify-end q-gutter-xs q-mt-sm"
             >
               <q-btn
+                v-if="round.statusKey === 'APPROVED'"
                 outline
                 dense
                 no-caps
@@ -264,6 +291,23 @@
                 class="q-px-sm"
                 style="border-radius: 8px; font-size: 12px;"
                 @click="onUnapproveRound(round)"
+              />
+              <q-btn
+                v-if="
+                  round.statusKey !== 'APPROVED' &&
+                  round.statusKey !== 'CANCELLED' &&
+                  jobData?.status !== 'Completed'
+                "
+                outline
+                dense
+                no-caps
+                color="negative"
+                icon="event_busy"
+                :label="t('adminJobs.cancelRound.buttonLabel')"
+                :loading="isCancellingRound && cancellingRoundId === round.id"
+                class="q-px-sm"
+                style="border-radius: 8px; font-size: 12px;"
+                @click="onCancelRound(round)"
               />
             </div>
 
@@ -534,6 +578,8 @@ import { UserRole } from 'src/models';
 import type { HousePlan } from 'src/models';
 import UnapproveRoundDialog from '../components/UnapproveRoundDialog.vue';
 import type { UnapproveDialogResult } from '../components/UnapproveRoundDialog.vue';
+import CancelRoundDialog from '../components/CancelRoundDialog.vue';
+import type { CancelRoundDialogResult } from '../components/CancelRoundDialog.vue';
 import RoundApprovalHistory from '../components/RoundApprovalHistory.vue';
 import PlanPositionDialog from '../components/PlanPositionDialog.vue';
 import { createIconSpinner } from 'src/composables/useIconSpinner';
@@ -1158,6 +1204,93 @@ async function executeUnapproveRound(round: RoundView, payload: UnapproveDialogR
   } finally {
     isUnapprovingRound.value = false;
     unapprovingRoundId.value = null;
+  }
+}
+
+const isCancellingRound = ref(false);
+const cancellingRoundId = ref<number | null>(null);
+const cancelFeedback = ref<{ roundId: number } | null>(null);
+
+interface CancelRoundPreviewResponse {
+  canCancel: boolean;
+  blockReason: string | null;
+  isSubmitted: boolean;
+  hasInspectionData: boolean;
+  defectCount: number;
+  scheduledDate: string | null;
+}
+
+async function onCancelRound(round: RoundView) {
+  isCancellingRound.value = true;
+  cancellingRoundId.value = round.id;
+  try {
+    const previewRes = await api.get<CancelRoundPreviewResponse>(
+      `/inspection-rounds/${round.id}/cancel-preview`,
+    );
+    const preview = previewRes.data;
+    if (!preview.canCancel) {
+      $q.notify({
+        message: preview.blockReason || t('adminJobs.cancelRound.previewFailedError'),
+        color: 'negative',
+        icon: 'error',
+        position: 'top',
+      });
+      return;
+    }
+
+    $q.dialog({
+      component: CancelRoundDialog,
+      componentProps: {
+        roundNumber: round.roundNumber,
+        scheduledDateText: round.date,
+        isSubmitted: preview.isSubmitted,
+        hasInspectionData: preview.hasInspectionData,
+        defectCount: preview.defectCount,
+      },
+    }).onOk((payload: CancelRoundDialogResult) => {
+      void executeCancelRound(round, payload);
+    });
+  } catch (error) {
+    const message =
+      (isAxiosError(error) && (error.response?.data as { message?: string } | undefined)?.message) ||
+      t('adminJobs.cancelRound.previewFailedError');
+    $q.notify({
+      message,
+      color: 'negative',
+      icon: 'error',
+      position: 'top',
+    });
+  } finally {
+    isCancellingRound.value = false;
+    cancellingRoundId.value = null;
+  }
+}
+
+async function executeCancelRound(round: RoundView, payload: CancelRoundDialogResult) {
+  isCancellingRound.value = true;
+  cancellingRoundId.value = round.id;
+  try {
+    await api.patch(`/inspection-rounds/${round.id}/cancel`, payload);
+    const rounds = await fetchRounds();
+    applyRounds(rounds);
+    await fetchJobDetails();
+    await inspectionStore.getRound(round.id, { fresh: true }).catch(() => undefined);
+    approvalHistoryRefreshKey.value += 1;
+    unapproveFeedback.value = null;
+    cancelFeedback.value = { roundId: round.id };
+  } catch (error) {
+    const message =
+      (isAxiosError(error) && (error.response?.data as { message?: string } | undefined)?.message) ||
+      t('adminJobs.cancelRound.failedError');
+    $q.notify({
+      message,
+      color: 'negative',
+      icon: 'error',
+      position: 'top',
+    });
+  } finally {
+    isCancellingRound.value = false;
+    cancellingRoundId.value = null;
   }
 }
 

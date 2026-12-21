@@ -15,6 +15,7 @@ export enum ActivityLogType {
   ROUND_SUBMITTED = 'round_submitted',
   ROUND_APPROVED = 'round_approved',
   ROUND_UNAPPROVED = 'round_unapproved',
+  ROUND_CANCELLED = 'round_cancelled',
   DEFECT_CREATED = 'defect_created',
   DEFECT_REPAIRED = 'defect_repaired',
   REPORT_PDF_UPDATED = 'report_pdf_updated',

@@ -14,9 +14,10 @@ import { InspectionJob } from 'src/inspection-jobs/entities/inspection-job.entit
 export enum ApprovalLogAction {
   APPROVED = 'APPROVED',
   UNAPPROVED = 'UNAPPROVED',
+  CANCELLED = 'CANCELLED',
 }
 
-// ตาราง Audit Trail แบบ append-only เก็บประวัติการอนุมัติและยกเลิกอนุมัติของแต่ละรอบตรวจ
+// ตาราง Audit Trail แบบ append-only เก็บประวัติการอนุมัติ ยกเลิกอนุมัติ และยกเลิกรอบตรวจของแต่ละรอบ
 // ห้าม UPDATE หรือ DELETE แถวเดิม เพื่อให้ตรวจสอบย้อนหลังได้ครบถ้วน
 @Entity('inspection_round_approval_log')
 export class InspectionRoundApprovalLog {

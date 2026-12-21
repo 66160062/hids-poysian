@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, Repository } from 'typeorm';
+import { DataSource, EntityManager, Not, Repository } from 'typeorm';
 import { InspectionJob } from 'src/inspection-jobs/entities/inspection-job.entity';
 import { InspectionRound } from 'src/inspection-rounds/entities/inspection-round.entity';
 import { Customer } from 'src/customers/entities/customer.entity';
@@ -251,6 +251,11 @@ export class DailyReportsService {
         .getRepository(InspectionRound)
         .save(round);
 
+      if (job.status === 'Draft') {
+        job.status = 'Active';
+        await manager.getRepository(InspectionJob).save(job);
+      }
+
       const resolved = await this.resolveTeamMember(
         manager,
         job,
@@ -259,19 +264,32 @@ export class DailyReportsService {
       );
       notifyInspectorIds = resolved.notifyInspectorIds;
 
-      // --- CLONE SUMMARY ITEMS & DEFECTS FROM LATEST ROUND ---
-      if (latestRound) {
-        // 1. Clone InspectionSummaryItem from previous round
+      // --- CLONE SUMMARY ITEMS & DEFECTS FROM LATEST NON-CANCELLED ROUND ---
+      const sourceRoundForClone =
+        latestRound && latestRound.status !== 'CANCELLED'
+          ? latestRound
+          : await manager.getRepository(InspectionRound).findOne({
+              where: {
+                job: { jobId },
+                status: Not('CANCELLED'),
+                roundId: Not(savedRound.roundId),
+              },
+              order: { roundNumber: 'DESC' },
+            });
+
+      if (sourceRoundForClone) {
+        // 1. Clone InspectionSummaryItem from previous non-cancelled round
         const latestSummaryItems = await manager
           .getRepository(InspectionSummaryItem)
           .find({
-            where: { round: { roundId: latestRound.roundId } },
+            where: { round: { roundId: sourceRoundForClone.roundId } },
             relations: ['template', 'option', 'refItem'],
           });
 
         if (latestSummaryItems.length > 0) {
           // Copy summaryCompletedAt so UI recognises summary as already done
-          savedRound.summaryCompletedAt = latestRound.summaryCompletedAt;
+          savedRound.summaryCompletedAt =
+            sourceRoundForClone.summaryCompletedAt;
           await manager.getRepository(InspectionRound).save(savedRound);
 
           const clonedItems = latestSummaryItems.map((item) =>
@@ -292,9 +310,9 @@ export class DailyReportsService {
           await manager.getRepository(InspectionSummaryItem).save(clonedItems);
         }
 
-        // 2. Clone non-verified defects from previous round
+        // 2. Clone non-verified defects from previous non-cancelled round
         const oldDefects = await manager.getRepository(Defect).find({
-          where: { round: { roundId: latestRound.roundId } },
+          where: { round: { roundId: sourceRoundForClone.roundId } },
           relations: [
             'room',
             'subRoom',
