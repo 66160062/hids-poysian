@@ -984,7 +984,7 @@ const stickerLegend = computed<StickerMeta[]>(() => [
     description: t('reports.defect.categories.other.description'),
   },
 ]);
-// ใช้ความกว้างรูปย่อ 720px คงที่ทั้งรูป defect และรูปหลักฐานสรุป (ต้องตรงกับ reports.service.ts / storage.service.ts)
+// 720px สำหรับพรีวิวบนจอ (SCREEN_THUMB_WIDTH ใน storage.service.ts) — ไฟล์ PDF ใช้ JPEG 1200px ที่ backend ฉีดผ่าน __REPORT_THUMB_MAP__
 // รูปหน้าปกและแปลนบ้านใช้ 1200px เพื่อให้คมชัดเวลาซูมแต่ไม่ดึงต้นฉบับหลาย MB
 const defectThumbWidth: ThumbWidth = 720;
 const summaryThumbWidth: ThumbWidth = 720;

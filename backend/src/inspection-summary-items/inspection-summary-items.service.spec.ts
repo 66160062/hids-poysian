@@ -29,7 +29,7 @@ describe('InspectionSummaryItemsService', () => {
   let storageService: {
     uploadImage: jest.Mock;
     deleteFile: jest.Mock;
-    pregenerateThumbnail: jest.Mock;
+    pregenerateThumbnails: jest.Mock;
   };
   let roundsRepo: { findOneByOrFail: jest.Mock };
   let templatesRepo: { findOneByOrFail: jest.Mock; findBy: jest.Mock };
@@ -61,7 +61,7 @@ describe('InspectionSummaryItemsService', () => {
     storageService = {
       uploadImage: jest.fn(),
       deleteFile: jest.fn(),
-      pregenerateThumbnail: jest.fn(),
+      pregenerateThumbnails: jest.fn(),
     };
     roundsRepo = { findOneByOrFail: jest.fn() };
     templatesRepo = { findOneByOrFail: jest.fn(), findBy: jest.fn() };
@@ -200,9 +200,8 @@ describe('InspectionSummaryItemsService', () => {
       const result = await service.createPhotoItem(file, dto);
 
       expect(result).toMatchObject({ photoUrl: 'https://cdn/photo.webp' });
-      expect(storageService.pregenerateThumbnail).toHaveBeenCalledWith(
+      expect(storageService.pregenerateThumbnails).toHaveBeenCalledWith(
         'https://cdn/photo.webp',
-        720,
         file.buffer,
       );
       expect(result).not.toHaveProperty('detailValue');

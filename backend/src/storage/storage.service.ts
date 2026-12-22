@@ -14,21 +14,23 @@ const PUBLIC_URL_PREFIX = `/storage/v1/object/public/${BUCKET}/`;
 // หลายเท่า พอคูณรูปหลายร้อยใบ ไฟล์ PDF จะทะลุเพดานอัปโหลดของ Storage (ดู ReportsService)
 const THUMB_FOLDER = 'thumbs';
 const THUMB_QUALITY = 72;
-// ความกว้างมาตรฐานสำหรับรูป defect และรูปหลักฐานในแบบสรุปท้ายเล่ม (ใช้ขนาดเดียวทั้งเล่มเล็ก/ใหญ่ กัน cache หลุดตอนข้าม 40 จุด)
-export const REPORT_ITEM_THUMB_WIDTH = 720;
-const REPORT_ITEM_THUMB_QUALITY = 80;
-// ความกว้างสำหรับรูปหน้าปกและแปลนบ้านในรายงาน PDF (คมชัดพอสำหรับซูมดูหมุดแปลน แต่เล็กกว่าต้นฉบับมาก)
-export const REPORT_PLAN_THUMB_WIDTH = 1200;
-// รูปย่อละเอียด (≥900px) — คงไว้เพื่อรองรับลิงก์เก่าและแปลน 1200px
+// รูปในหน้าพรีวิวรายงานบนจอ
+export const SCREEN_THUMB_WIDTH = 720;
+const SCREEN_THUMB_QUALITY = 80;
+// ทุกรูปในไฟล์ PDF — เป็น JPEG เพราะ Chromium ฝัง JPEG ลง PDF ทั้งไฟล์ แต่คลาย WebP ออกก่อนฝัง
+// (วัดได้ WebP 720px = ~570KB/รูป, JPEG 1200px = ~260KB/รูป) จึงคมกว่าและไฟล์เล็กกว่า
+export const REPORT_THUMB_WIDTH = 1200;
+const REPORT_JPEG_QUALITY = 90;
+// รูปย่อละเอียด 900px — คงไว้เพื่อรองรับลิงก์เก่า
 const HIGH_RES_THUMB_WIDTH = 900;
 const HIGH_RES_THUMB_QUALITY = 85;
 // จำกัดความกว้างที่ยอมให้ขอ กันคนยิง endpoint สร้างไฟล์มั่วๆ เต็ม bucket
 const ALLOWED_THUMB_WIDTHS = [
   400,
   600,
-  REPORT_ITEM_THUMB_WIDTH,
+  SCREEN_THUMB_WIDTH,
   HIGH_RES_THUMB_WIDTH,
-  REPORT_PLAN_THUMB_WIDTH,
+  REPORT_THUMB_WIDTH,
 ];
 const EXISTS_HEAD_TIMEOUT_MS = 3_000;
 
@@ -111,24 +113,23 @@ export class StorageService {
       inputBuffer = Buffer.from(await data.arrayBuffer());
     }
 
-    const quality =
-      width >= HIGH_RES_THUMB_WIDTH
-        ? HIGH_RES_THUMB_QUALITY
-        : width >= REPORT_ITEM_THUMB_WIDTH
-          ? REPORT_ITEM_THUMB_QUALITY
-          : THUMB_QUALITY;
-
-    const resized = await sharp(inputBuffer)
+    const isReportPhoto = width === REPORT_THUMB_WIDTH;
+    const pipeline = sharp(inputBuffer)
       .rotate()
-      .resize({ width, withoutEnlargement: true })
-      .webp({ quality })
-      .toBuffer();
+      .resize({ width, withoutEnlargement: true });
+    const resized = await (
+      isReportPhoto
+        ? pipeline
+            .flatten({ background: '#ffffff' }) // JPEG ไม่มีพื้นโปร่งใส แปลน PNG จะกลายเป็นพื้นดำ
+            .jpeg({ quality: REPORT_JPEG_QUALITY, chromaSubsampling: '4:4:4' })
+        : pipeline.webp({ quality: this.webpQualityFor(width) })
+    ).toBuffer();
 
     // upsert เพราะอาจมีอีก request สร้างไฟล์เดียวกันแซงไปก่อน ซึ่งไม่ใช่ปัญหา ผลลัพธ์เหมือนกัน
     const { error: uploadError } = await this.client.storage
       .from(BUCKET)
       .upload(thumbPath, resized, {
-        contentType: 'image/webp',
+        contentType: isReportPhoto ? 'image/jpeg' : 'image/webp',
         cacheControl: '31536000',
         upsert: true,
       });
@@ -144,19 +145,24 @@ export class StorageService {
 
   // สร้างรูปย่อล่วงหน้าแบบ fire-and-forget หลังอัปโหลดรูปเสร็จ เพื่อไม่ให้ตอน render PDF ต้องมาย่อทีละร้อยใบ
   // ไม่ throw เด็ดขาด — ถ้าพลาดก็ปล่อยให้ warmThumbnails/ImagesController สร้างตามหลังได้เอง
-  pregenerateThumbnail(
+  // ย่อจาก buffer ที่เพิ่งอัปโหลด จึงไม่ต้องดึงต้นฉบับกลับจาก Storage (egress) ตอนมีคนเปิดรายงาน
+  pregenerateThumbnails(
     publicUrl: string | null | undefined,
-    width: number = REPORT_ITEM_THUMB_WIDTH,
-    sourceBuffer?: Buffer,
+    sourceBuffer: Buffer,
   ): void {
     if (!publicUrl) return;
-    void this.ensureThumbnail(publicUrl, width, sourceBuffer).catch(
-      (error: unknown) => {
-        this.logger.warn(
-          `สร้างรูปย่อล่วงหน้าไม่สำเร็จ (${publicUrl}, w=${width}): ${error instanceof Error ? error.message : String(error)}`,
-        );
-      },
-    );
+    void (async () => {
+      // ทีละขนาด ไม่ขนานกัน — ช่างอัปโหลดรูปติดๆ กัน เครื่องเล็กแรมไม่พอ
+      for (const width of [SCREEN_THUMB_WIDTH, REPORT_THUMB_WIDTH]) {
+        try {
+          await this.ensureThumbnail(publicUrl, width, sourceBuffer);
+        } catch (error) {
+          this.logger.warn(
+            `สร้างรูปย่อล่วงหน้าไม่สำเร็จ (${publicUrl}, w=${width}): ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      }
+    })();
   }
 
   // ลบเฉพาะรูปย่อที่ผูกกับไฟล์ต้นฉบับ (best-effort)
@@ -168,7 +174,7 @@ export class StorageService {
     const path = this.toStoragePath(publicUrl);
     if (!path) return;
 
-    const thumbPaths = widths.map((w) => this.thumbPathFor(path, w));
+    const thumbPaths = this.thumbPathsToDelete(path, widths);
     thumbPaths.forEach((p) => this.knownThumbs.delete(p));
     const { error } = await this.client.storage.from(BUCKET).remove(thumbPaths);
     if (error) {
@@ -189,7 +195,7 @@ export class StorageService {
 
     const paths = [
       path,
-      ...ALLOWED_THUMB_WIDTHS.map((w) => this.thumbPathFor(path, w)),
+      ...this.thumbPathsToDelete(path, ALLOWED_THUMB_WIDTHS),
     ];
 
     paths.forEach((p) => this.knownThumbs.delete(p));
@@ -216,7 +222,27 @@ export class StorageService {
     const key = createHash('sha1')
       .update(`${originalPath}|${width}`)
       .digest('hex');
-    return `${THUMB_FOLDER}/${key}.webp`;
+    const extension = width === REPORT_THUMB_WIDTH ? 'jpg' : 'webp';
+    return `${THUMB_FOLDER}/${key}.${extension}`;
+  }
+
+  // รวมไฟล์ .webp ของรูปรายงานจากเวอร์ชันก่อนเปลี่ยนเป็น JPEG ไม่งั้นจะค้างกินพื้นที่ตลอดไป
+  private thumbPathsToDelete(
+    originalPath: string,
+    widths: readonly number[],
+  ): string[] {
+    return widths.flatMap((width) => {
+      const path = this.thumbPathFor(originalPath, width);
+      return width === REPORT_THUMB_WIDTH
+        ? [path, path.replace(/\.jpg$/, '.webp')]
+        : [path];
+    });
+  }
+
+  private webpQualityFor(width: number): number {
+    if (width >= HIGH_RES_THUMB_WIDTH) return HIGH_RES_THUMB_QUALITY;
+    if (width >= SCREEN_THUMB_WIDTH) return SCREEN_THUMB_QUALITY;
+    return THUMB_QUALITY;
   }
 
   // เช็กผ่าน HEAD ไปที่ public URL ก่อน (วิ่งชน CDN โดยตรง เร็วกว่า storage.list ที่ต้อง query DB ของ Supabase)

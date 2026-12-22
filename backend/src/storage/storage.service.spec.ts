@@ -1,4 +1,8 @@
-import { StorageService } from './storage.service';
+import {
+  REPORT_THUMB_WIDTH,
+  SCREEN_THUMB_WIDTH,
+  StorageService,
+} from './storage.service';
 import sharp from 'sharp';
 import { createClient } from '@supabase/supabase-js';
 
@@ -123,7 +127,9 @@ describe('StorageService', () => {
       (sharp as unknown as jest.Mock).mockReturnValue({
         rotate: jest.fn().mockReturnThis(),
         resize: jest.fn().mockReturnThis(),
+        flatten: jest.fn().mockReturnThis(),
         webp: jest.fn().mockReturnThis(),
+        jpeg: jest.fn().mockReturnThis(),
         toBuffer: jest.fn().mockResolvedValue(Buffer.from('thumb')),
       });
     });
@@ -147,6 +153,31 @@ describe('StorageService', () => {
         { contentType: 'image/webp', cacheControl: '31536000', upsert: true },
       );
       expect(url).toBe('https://example.com/mock.jpg');
+    });
+
+    // Chromium ฝัง WebP ลง PDF แบบคลายบีบ (~570KB/รูป) แต่ฝัง JPEG ทั้งไฟล์ตามเดิม
+    it('stores report-width photos as JPEG so Chromium can embed them compressed', async () => {
+      await service.ensureThumbnail(ORIGINAL, REPORT_THUMB_WIDTH);
+
+      expect(mockBucket().upload).toHaveBeenCalledWith(
+        expect.stringMatching(/^thumbs\/[0-9a-f]{40}\.jpg$/),
+        Buffer.from('thumb'),
+        { contentType: 'image/jpeg', cacheControl: '31536000', upsert: true },
+      );
+    });
+
+    it('pregenerates the on-screen and the report photo from the uploaded buffer', async () => {
+      const spy = jest.spyOn(service, 'ensureThumbnail');
+      const buffer = Buffer.from('in-memory-img');
+
+      service.pregenerateThumbnails(ORIGINAL, buffer);
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(spy.mock.calls).toEqual([
+        [ORIGINAL, SCREEN_THUMB_WIDTH, buffer],
+        [ORIGINAL, REPORT_THUMB_WIDTH, buffer],
+      ]);
+      expect(mockBucket().download).not.toHaveBeenCalled();
     });
 
     // เรียกซ้ำต้องไม่สร้างไฟล์ใหม่ ไม่งั้นทุกครั้งที่ render รายงานจะย่อรูปใหม่ทั้งเล่ม
@@ -253,6 +284,10 @@ describe('StorageService', () => {
       const thumbs = removed.slice(1);
       expect(thumbs.length).toBeGreaterThan(0);
       expect(thumbs.every((p: string) => p.startsWith('thumbs/'))).toBe(true);
+      // รูปรายงานเป็น .jpg แล้ว แต่ไฟล์ .webp ขนาดเดียวกันจากเวอร์ชันก่อนต้องถูกลบตามไปด้วย
+      const jpg = thumbs.find((p) => p.endsWith('.jpg'));
+      expect(jpg).toBeDefined();
+      expect(thumbs).toContain(jpg?.replace('.jpg', '.webp'));
     });
 
     it('does not throw when the remove call itself returns an error', async () => {

@@ -14,8 +14,7 @@ import { InspectionRound } from 'src/inspection-rounds/entities/inspection-round
 import { Defect } from 'src/defects/entities/defect.entity';
 import { InspectionSummaryItem } from 'src/inspection-summary-items/entities/inspection-summary-item.entity';
 import {
-  REPORT_ITEM_THUMB_WIDTH,
-  REPORT_PLAN_THUMB_WIDTH,
+  REPORT_THUMB_WIDTH,
   StorageService,
 } from 'src/storage/storage.service';
 import { ActivityLogsService } from 'src/activity-logs/activity-logs.service';
@@ -42,12 +41,6 @@ const SWEEP_MAX_PER_RUN = 3;
 const SWEEP_RETRY_AFTER_MS = 30 * 60_000;
 const REPORT_ROOT_SELECTOR = '[data-report-ready]';
 
-// ใช้ความกว้างรูปย่อ 720px แบบเดียวทุกเล่มสำหรับรูป defect และรูปหลักฐานแบบสรุป (ตัดปัญหา cache หลุดตอนข้าม 40 จุด)
-// ต้องตรงกับ REPORT_ITEM_THUMB_WIDTH ใน DefectReport.vue และ StorageService
-export function defectThumbWidthFor(defectCount?: number): number {
-  void defectCount;
-  return REPORT_ITEM_THUMB_WIDTH;
-}
 const THUMB_WARM_CONCURRENCY = 4;
 
 export type ReportLocale = 'th-TH' | 'en-US';
@@ -540,24 +533,24 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
     const rawJobs: { url: string; width: number }[] = [
       ...defects
         .filter((d) => d.imageUrl)
-        .map((d) => ({ url: d.imageUrl, width: REPORT_ITEM_THUMB_WIDTH })),
+        .map((d) => ({ url: d.imageUrl, width: REPORT_THUMB_WIDTH })),
       ...summaryItems
         .filter((i) => i.photoUrl)
         .map((i) => ({
           url: i.photoUrl as string,
-          width: REPORT_ITEM_THUMB_WIDTH,
+          width: REPORT_THUMB_WIDTH,
         })),
     ];
 
     if (round?.job?.projectImageUrl) {
       rawJobs.push({
         url: round.job.projectImageUrl,
-        width: REPORT_PLAN_THUMB_WIDTH,
+        width: REPORT_THUMB_WIDTH,
       });
     }
     for (const plan of round?.job?.housePlans ?? []) {
       if (plan.imageUrl) {
-        rawJobs.push({ url: plan.imageUrl, width: REPORT_PLAN_THUMB_WIDTH });
+        rawJobs.push({ url: plan.imageUrl, width: REPORT_THUMB_WIDTH });
       }
     }
 

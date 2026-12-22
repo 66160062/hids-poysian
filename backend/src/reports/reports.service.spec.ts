@@ -647,7 +647,7 @@ describe('ReportsService', () => {
       );
     });
 
-    it('warms defect/summary thumbs at 720px and cover/plan thumbs at 1200px and injects __REPORT_THUMB_MAP__', async () => {
+    it('warms every report photo at 1200px and injects __REPORT_THUMB_MAP__', async () => {
       const defectImg =
         'https://project.supabase.co/storage/v1/object/public/hids-uploads/defects/d1.webp';
       const summaryImg =
@@ -699,11 +699,11 @@ describe('ReportsService', () => {
 
       expect(storageService.ensureThumbnail).toHaveBeenCalledWith(
         defectImg,
-        720,
+        1200,
       );
       expect(storageService.ensureThumbnail).toHaveBeenCalledWith(
         summaryImg,
-        720,
+        1200,
       );
       expect(storageService.ensureThumbnail).toHaveBeenCalledWith(
         coverImg,
@@ -717,8 +717,8 @@ describe('ReportsService', () => {
         expect.any(Function),
         'system-token',
         {
-          [defectImg]: `${defectImg}?thumb=720`,
-          [summaryImg]: `${summaryImg}?thumb=720`,
+          [defectImg]: `${defectImg}?thumb=1200`,
+          [summaryImg]: `${summaryImg}?thumb=1200`,
           [coverImg]: `${coverImg}?thumb=1200`,
           [planImg]: `${planImg}?thumb=1200`,
         },

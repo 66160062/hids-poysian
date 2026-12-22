@@ -23,7 +23,7 @@ describe('DefectsController', () => {
     >
   >;
   let storageService: jest.Mocked<
-    Pick<StorageService, 'uploadImage' | 'pregenerateThumbnail' | 'deleteFile'>
+    Pick<StorageService, 'uploadImage' | 'pregenerateThumbnails' | 'deleteFile'>
   >;
   let reportsService: jest.Mocked<Pick<ReportsService, 'scheduleRegeneration'>>;
 
@@ -38,7 +38,7 @@ describe('DefectsController', () => {
     };
     const storageMock = {
       uploadImage: jest.fn(),
-      pregenerateThumbnail: jest.fn(),
+      pregenerateThumbnails: jest.fn(),
       deleteFile: jest.fn(),
     };
     const reportsMock = { scheduleRegeneration: jest.fn() };
@@ -216,7 +216,7 @@ describe('DefectsController', () => {
     expect(res).toBe(fullItem);
   });
 
-  it('pre-generates a 720px thumbnail fire-and-forget after uploading a defect photo', async () => {
+  it('pre-generates thumbnails fire-and-forget after uploading a defect photo', async () => {
     const file = {
       buffer: Buffer.from('img-bytes'),
       size: 999,
@@ -247,9 +247,8 @@ describe('DefectsController', () => {
       { user: { sub: 17, role: 'inspector' } } as never,
     );
 
-    expect(storageService.pregenerateThumbnail).toHaveBeenCalledWith(
+    expect(storageService.pregenerateThumbnails).toHaveBeenCalledWith(
       'https://project.supabase.co/storage/v1/object/public/hids-uploads/defects/new.webp',
-      720,
       file.buffer,
     );
   });

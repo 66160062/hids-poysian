@@ -108,7 +108,7 @@
         <div class="row no-wrap">
           <!-- Image -->
           <div class="defect-card-img">
-            <q-img :src="item.image" fit="cover" style="height: 100%; width: 100%" />
+            <q-img :src="thumbUrl(item.image, 600) ?? ''" loading="lazy" fit="cover" style="height: 100%; width: 100%" />
             <div class="img-caption">{{ item.location }}</div>
           </div>
 
@@ -332,6 +332,7 @@ import { useQuasar } from 'quasar';
 import { createIconSpinner } from 'src/composables/useIconSpinner';
 import { countUniqueSpaces } from 'src/utils/defectGrouping';
 import { formatLocation } from 'src/utils/location';
+import { thumbUrl } from 'src/utils/thumb';
 
 const $q = useQuasar();
 const repairListSpinner = createIconSpinner('build');
