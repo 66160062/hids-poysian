@@ -97,8 +97,8 @@ const currentUser = computed(() => authStore.currentUser);
 const unreadCount = ref(0);
 const fetchUnreadCount = async () => {
   try {
-    const { data } = await api.get<{ isRead: boolean }[]>('/notifications');
-    unreadCount.value = data.filter((n) => !n.isRead).length;
+    const { data } = await api.get<{ count: number }>('/notifications/unread-count');
+    unreadCount.value = data.count;
   } catch {
     unreadCount.value = 0;
   }

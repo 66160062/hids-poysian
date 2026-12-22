@@ -32,7 +32,8 @@ const MAX_DEBOUNCE_WAIT_MS = 120_000;
 const READ_RETRY_COOLDOWN_MS = 5_000;
 // debounce timer อยู่ใน memory ล้วน หายได้หลายทาง (server restart กลางคัน, render รอบนั้นพัง) — sweep
 // เก็บตกรอบที่ข้อมูลเปลี่ยนแล้วแต่ PDF ยังไม่ตาม ให้กลับมา consistent เองโดยไม่ต้องรอให้มีคนแก้ defect ซ้ำ
-const SWEEP_INTERVAL_MS = 5 * 60_000;
+// รันทุก 60 นาที (ลด DB egress จากการสแกนซ้ำตอนว่าง — งานปกติ trigger ผ่าน debounce/read path อยู่แล้ว)
+export const SWEEP_INTERVAL_MS = 60 * 60_000;
 // จำกัดจำนวนต่อรอบ sweep กัน Puppeteer ถล่มรวดเดียวตอนมีรอบค้างเยอะ (เช่นหลัง deploy ที่สูตร hash
 // เปลี่ยน ทำให้ทุกรอบกลายเป็น stale พร้อมกัน) — ที่เหลือถูกเก็บในรอบถัดๆ ไป
 const SWEEP_MAX_PER_RUN = 3;
@@ -89,6 +90,9 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit(): void {
+    if (process.env.DISABLE_REPORT_SWEEP === 'true') {
+      return;
+    }
     this.sweepTimer = setInterval(() => {
       this.sweepStaleRounds().catch((error: unknown) => {
         this.logger.error(
@@ -519,6 +523,17 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
       this.roundRepo.findOne({
         where: { roundId },
         relations: ['job', 'job.housePlans'],
+        select: {
+          roundId: true,
+          job: {
+            jobId: true,
+            projectImageUrl: true,
+            housePlans: {
+              planId: true,
+              imageUrl: true,
+            },
+          },
+        },
       }),
     ]);
 
@@ -669,11 +684,57 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
       this.summaryItemRepo.find({
         where: { round: { roundId } },
         relations: ['template', 'option'],
+        select: {
+          itemId: true,
+          customGroup: true,
+          customValue: true,
+          detailValue: true,
+          photoUrl: true,
+          customGroupEn: true,
+          customValueEn: true,
+          detailValueEn: true,
+          template: {
+            templateId: true,
+            category: true,
+            label: true,
+            categoryEn: true,
+            labelEn: true,
+          },
+          option: {
+            optionId: true,
+            group: true,
+            value: true,
+            groupEn: true,
+            valueEn: true,
+          },
+        },
         order: { itemId: 'ASC' },
       }),
       this.roundRepo.findOne({
         where: { roundId },
         relations: ['job', 'job.branch', 'job.contractor'],
+        select: {
+          roundId: true,
+          job: {
+            jobId: true,
+            branchId: true,
+            branch: {
+              branchId: true,
+              branchName: true,
+              phoneNumber: true,
+              mailAddress: true,
+              facebook: true,
+              line: true,
+              logoUrl: true,
+            },
+            contractor: {
+              contractorId: true,
+              fullName: true,
+              companyName: true,
+              phoneNumber: true,
+            },
+          },
+        },
       }),
     ]);
 

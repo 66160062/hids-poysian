@@ -85,6 +85,7 @@ export class AdminService {
       selectedBranchId ? { branchId: selectedBranchId } : undefined;
     const branchRows = await this.branchRepo.find({
       where: { status: 'active' },
+      select: { branchId: true, branchName: true },
       order: { branchName: 'ASC' },
     });
     const branches: DashboardBranchOption[] = branchRows.map((branch) => {
@@ -111,6 +112,35 @@ export class AdminService {
         'rounds.teamMembers.inspector.team',
         'rounds.teamMembers.team',
       ],
+      select: {
+        jobId: true,
+        projectName: true,
+        status: true,
+        inspectionType: true,
+        branchId: true,
+        createdAt: true,
+        customer: { customerId: true, fullName: true },
+        houseType: { house_type_id: true, name: true },
+        branch: { branchId: true, branchName: true },
+        rounds: {
+          roundId: true,
+          roundNumber: true,
+          status: true,
+          scheduledDate: true,
+          inspectedAt: true,
+          submittedAt: true,
+          completionPercent: true,
+          teamMembers: {
+            id: true,
+            inspector: {
+              id: true,
+              fullName: true,
+              team: { team_Id: true, team_name: true },
+            },
+            team: { team_Id: true, team_name: true },
+          },
+        },
+      },
       order: {
         createdAt: 'DESC',
       },
@@ -188,15 +218,10 @@ export class AdminService {
 
     const rounds: InspectionRound[] = await this.roundsRepo.find({
       where: roundWhere,
-      relations: [
-        'job',
-        'job.customer',
-        'job.houseType',
-        'teamMembers',
-        'teamMembers.inspector',
-        'teamMembers.inspector.team',
-        'teamMembers.team',
-      ],
+      select: {
+        roundId: true,
+        scheduledDate: true,
+      },
       order: {
         scheduledDate: 'ASC',
       },
@@ -219,25 +244,9 @@ export class AdminService {
       .filter((day) => day > 0);
 
     // ========================================
-    // 3. ดึง 15 งานที่ถูกสร้างล่าสุด
+    // 3. ใช้ 15 งานล่าสุดจาก allJobs (เรียง createdAt DESC อยู่แล้ว ไม่ต้องยิง query ซ้ำ)
     // ========================================
-    const recentJobs: InspectionJob[] = await this.jobsRepo.find({
-      where: jobWhere,
-      relations: [
-        'customer',
-        'houseType',
-        'branch',
-        'rounds',
-        'rounds.teamMembers',
-        'rounds.teamMembers.inspector',
-        'rounds.teamMembers.inspector.team',
-        'rounds.teamMembers.team',
-      ],
-      order: {
-        createdAt: 'DESC',
-      },
-      take: 15,
-    });
+    const recentJobs: InspectionJob[] = allJobs.slice(0, 15);
 
     // ========================================
     // 4. แปลง InspectionJob → DashboardTaskItem
@@ -526,6 +535,30 @@ export class AdminService {
               'subCategories.category',
               'updatedBy',
             ],
+            select: {
+              defectId: true,
+              status: true,
+              severity: true,
+              round: {
+                roundId: true,
+                job: { jobId: true },
+              },
+              subCategories: {
+                subCategoryId: true,
+                name: true,
+                nameEn: true,
+                category: {
+                  categoryId: true,
+                  name: true,
+                  nameEn: true,
+                },
+              },
+              updatedBy: {
+                contractorId: true,
+                fullName: true,
+                companyName: true,
+              },
+            },
           })
         : [];
 
@@ -883,6 +916,7 @@ export class AdminService {
     }
     const allActiveTeams: Team[] = await this.teamsRepo.find({
       where: teamWhere,
+      select: { team_Id: true, team_name: true },
       order: { team_name: 'ASC' },
     });
 
@@ -1073,6 +1107,15 @@ export class AdminService {
     // 1. ดึงข้อมูลงานทั้งหมด
     const allJobs: InspectionJob[] = await this.jobsRepo.find({
       relations: ['customer', 'houseType'],
+      select: {
+        jobId: true,
+        projectName: true,
+        status: true,
+        usableArea: true,
+        createdAt: true,
+        customer: { customerId: true, fullName: true },
+        houseType: { house_type_id: true, name: true },
+      },
       order: {
         createdAt: 'DESC',
       },
@@ -1087,6 +1130,21 @@ export class AdminService {
         'teamMembers.inspector.team',
         'teamMembers.team',
       ],
+      select: {
+        roundId: true,
+        roundNumber: true,
+        status: true,
+        scheduledDate: true,
+        job: { jobId: true },
+        teamMembers: {
+          id: true,
+          inspector: {
+            id: true,
+            team: { team_Id: true, team_name: true },
+          },
+          team: { team_Id: true, team_name: true },
+        },
+      },
       order: {
         scheduledDate: 'DESC',
       },
@@ -1308,7 +1366,19 @@ export class AdminService {
    * Sync existing jobs with their latest rounds to fix DB inconsistencies
    */
   async syncJobStatuses(): Promise<{ synced: number }> {
-    const jobs = await this.jobsRepo.find({ relations: ['rounds'] });
+    const jobs = await this.jobsRepo.find({
+      relations: ['rounds'],
+      select: {
+        jobId: true,
+        status: true,
+        completedAt: true,
+        rounds: {
+          roundId: true,
+          status: true,
+          approvedAt: true,
+        },
+      },
+    });
     let count = 0;
 
     for (const job of jobs) {

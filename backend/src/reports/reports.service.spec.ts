@@ -1,7 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { JwtService } from '@nestjs/jwt';
-import { ReportsService } from './reports.service';
+import { ReportsService, SWEEP_INTERVAL_MS } from './reports.service';
 import { InspectionRound } from 'src/inspection-rounds/entities/inspection-round.entity';
 import { Defect } from 'src/defects/entities/defect.entity';
 import { InspectionSummaryItem } from 'src/inspection-summary-items/entities/inspection-summary-item.entity';
@@ -886,7 +886,7 @@ describe('ReportsService', () => {
     // เรียก sweep ผ่าน timer ที่ onModuleInit ตั้งไว้ จะได้ทดสอบของจริงโดยไม่ต้องแตะ private method
     const runSweep = async () => {
       service.onModuleInit();
-      jest.advanceTimersByTime(5 * 60_000);
+      jest.advanceTimersByTime(SWEEP_INTERVAL_MS);
       // ปล่อยให้ promise chain ใน sweep เดินจนจบ
       await Promise.resolve();
       await Promise.resolve();

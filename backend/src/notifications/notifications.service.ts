@@ -86,6 +86,18 @@ export class NotificationsService {
     });
   }
 
+  countUnreadForRole(role: string): Promise<number> {
+    return this.notificationsRepo.count({
+      where: { recipientRole: role, isRead: false },
+    });
+  }
+
+  countUnreadForUser(userId: number): Promise<number> {
+    return this.notificationsRepo.count({
+      where: { recipientUser: { id: userId }, isRead: false },
+    });
+  }
+
   async setRead(id: number, isRead: boolean): Promise<Notification> {
     const notification = await this.notificationsRepo.findOneBy({
       notificationId: id,

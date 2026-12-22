@@ -1238,10 +1238,11 @@ async function checkReportFreshness() {
     return applyReportStatus(data);
   } catch {
     // เช็คไม่สำเร็จ ไม่โชว์ banner ผิดๆ — แต่ถ้ายังไม่มี URL ต้องเปิดทาง export ฝั่ง client ไว้ไม่ให้ปุ่มค้าง
+    // หยุด poll ทันทีเพื่อไม่ให้ยิงซ้ำทุก 8 วิไม่รู้จบเวลาเซิร์ฟเวอร์หรือ DB มีปัญหา
     if (!reportUrl.value) reportState.value = 'unavailable';
     clearPrintInsteadTimer();
     canPrintInstead.value = false;
-    return true;
+    return false;
   }
 }
 
