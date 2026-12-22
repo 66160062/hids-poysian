@@ -2,6 +2,7 @@
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { formatThaiAddress } from 'src/utils/thaiAddress';
+import { thumbUrl } from 'src/utils/thumb';
 import { useLocalizedField } from 'src/composables/useLocalizedField';
 import { buildGoogleMapsUrl, parseCoordinate } from 'src/composables/useMapLocation';
 
@@ -86,13 +87,6 @@ const openGoogleMaps = () => {
   }
 };
 
-const apiUrl = import.meta.env.VITE_API_URL;
-
-const getImageUrl = (url?: string) => {
-  if (!url) return '';
-  return url.startsWith('http') || url.startsWith('blob:') ? url : `${apiUrl}${url}`;
-};
-
 const isDefect = (type?: string) => type === 'DEFECT_INSPECTION' || type === 'Defect' || type === 'ตรวจ Defect';
 const isConstruction = (type?: string) => type === 'CONSTRUCTION_INSPECTION' || type === 'Construction' || type === 'ตรวจก่อสร้าง';
 
@@ -116,7 +110,7 @@ const statusBadgeStyle = (status: string) => statusBadgeStyles[status] ?? { bgCl
         <q-img loading="lazy"
           :src="
             item.job.projectImageUrl
-              ? getImageUrl(item.job.projectImageUrl)
+              ? (thumbUrl(item.job.projectImageUrl, 600) ?? '')
               : 'https://images.unsplash.com/photo-1570129477492-45c003edd2be?w=300'
           "
           class="col"
