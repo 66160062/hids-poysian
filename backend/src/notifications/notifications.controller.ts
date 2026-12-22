@@ -34,6 +34,18 @@ export class NotificationsController {
     return this.notificationsService.findForUser(req.user.sub);
   }
 
+  @Get('unread-count')
+  @ApiOperation({
+    summary: 'นับจำนวนการแจ้งเตือนที่ยังไม่อ่านของผู้ใช้ที่ล็อกอินอยู่',
+  })
+  async unreadCount(@Req() req: AuthedRequest): Promise<{ count: number }> {
+    const count =
+      req.user.role === 'admin'
+        ? await this.notificationsService.countUnreadForRole('admin')
+        : await this.notificationsService.countUnreadForUser(req.user.sub);
+    return { count };
+  }
+
   @Patch(':id/read')
   @ApiOperation({ summary: 'ทำเครื่องหมายอ่าน/ยังไม่อ่าน' })
   setRead(
