@@ -143,6 +143,13 @@ export const buildTypeOrmOptions = (
     password: getEnv('DB_PASSWORD'),
     database: getEnv('DB_DATABASE'),
     ssl: useSsl ? { rejectUnauthorized: false } : false,
+    extra: {
+      // ป้องกัน connection ค้างหรือโดนตัดเงียบๆ กับ Supabase Transaction Pooler (:6543)
+      max: 10,
+      idleTimeoutMillis: 30_000,
+      connectionTimeoutMillis: 10_000,
+      keepAlive: true,
+    },
     entities: [...ENTITIES],
     migrations: [...MIGRATIONS],
     synchronize,

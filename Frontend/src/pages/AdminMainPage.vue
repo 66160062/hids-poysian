@@ -308,8 +308,9 @@ import { ref, computed, onMounted, onActivated, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
-import { api } from 'src/boot/axios';
+import { api, DASHBOARD_TIMEOUT_MS } from 'src/boot/axios';
 import type { AxiosResponse } from 'axios';
+import { isTransientServerError } from 'src/utils/authSession';
 import { createIconSpinner } from 'src/composables/useIconSpinner';
 import { useJobStatus, type JobStatusCode } from 'src/composables/useJobStatus';
 import { useBranchStore } from 'src/stores/useBranch';
@@ -625,11 +626,27 @@ async function fetchAdminDashboard(): Promise<void> {
   error.value = '';
 
   try {
-    const res: AxiosResponse<DashboardApiResponse> = await api.get<DashboardApiResponse>('/admin/dashboard', {
-      params,
-    });
-    setCache(key, res.data);
-    applyAdminDashboard(res.data);
+    let res: AxiosResponse<DashboardApiResponse> | null = null;
+    const maxAttempts = 2;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        res = await api.get<DashboardApiResponse>('/admin/dashboard', {
+          params,
+          timeout: DASHBOARD_TIMEOUT_MS,
+        });
+        break;
+      } catch (err) {
+        if (attempt < maxAttempts && isTransientServerError(err)) {
+          await new Promise((resolve) => setTimeout(resolve, 2_000));
+          continue;
+        }
+        throw err;
+      }
+    }
+    if (res) {
+      setCache(key, res.data);
+      applyAdminDashboard(res.data);
+    }
   } catch (err: unknown) {
     error.value = t('adminWork.main.loadError');
     console.error('fetchAdminDashboard error:', err);
