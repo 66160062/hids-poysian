@@ -33,6 +33,12 @@ describe('buildTypeOrmOptions', () => {
     expect(options.synchronize).toBe(false);
     expect(options.migrationsRun).toBe(true);
     expect(options.ssl).toEqual({ rejectUnauthorized: false });
+    expect(options.extra).toEqual({
+      max: 10,
+      idleTimeoutMillis: 30_000,
+      connectionTimeoutMillis: 10_000,
+      keepAlive: true,
+    });
   });
 
   it('configures development defaults when NODE_ENV=development', () => {

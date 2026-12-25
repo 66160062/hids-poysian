@@ -1,7 +1,11 @@
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
-import { api, REQUEST_TIMEOUT_MS } from 'src/boot/axios';
-import { classifyLoginError, type LoginFailure } from 'src/utils/authSession';
+import { api, LOGIN_ATTEMPT_TIMEOUT_MS } from 'src/boot/axios';
+import {
+  classifyLoginError,
+  isTransientServerError,
+  type LoginFailure,
+} from 'src/utils/authSession';
 import { LocalStorage } from 'quasar';
 import type { User } from 'src/models.ts';
 import { invalidateCache } from 'src/utils/responseCache';
@@ -23,28 +27,46 @@ export const useAuthStore = defineStore('auth', () => {
   );
   const userBranchId = computed(() => user.value?.branchId ?? null);
 
-  // คืน null เมื่อสำเร็จ หรือเหตุที่ล้มเหลว เพื่อให้หน้า login บอกผู้ใช้ได้ถูกว่ารหัสผิด หรือติดต่อเซิร์ฟเวอร์ไม่ได้
+  // ปลุกเซิร์ฟเวอร์ล่วงหน้าทันทีที่เปิดหน้า Login (ลดเวลารอตอน Render cold start) — ไม่บล็อก UI และไม่โยน error
+  function warmUpServer(): void {
+    void api.get('/', { timeout: 10_000 }).catch(() => {
+      // เงียบไว้ เพราะเป็นเพียงการปลุกเซิร์ฟเวอร์เบื้องหลัง
+    });
+  }
+
+  // คืน null เมื่อสำเร็จ หรือเหตุที่ล้มเหลว เพื่อให้หน้า login บอกผู้ใช้ได้ถูกว่ารหัสผิด เซิร์ฟเวอร์กำลังตื่น หรือติดต่อไม่ได้
   async function login(email: string, password: string): Promise<LoginFailure | null> {
-    try {
-      // อีเมลไม่สนตัวพิมพ์ — คีย์บอร์ดมือถือมักขึ้นต้นด้วยตัวใหญ่/เติมช่องว่างท้าย (ไม่ trim รหัสผ่าน)
-      const res = await api.post(
-        '/auth/login',
-        { email: email.trim().toLowerCase(), password },
-        { timeout: REQUEST_TIMEOUT_MS },
-      );
+    const normalizedEmail = email.trim().toLowerCase();
+    const maxAttempts = 2;
 
-      invalidateCache();
-      user.value = res.data.user;
-      token.value = res.data.access_token;
-      sessionExpired.value = false;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        // อีเมลไม่สนตัวพิมพ์ — คีย์บอร์ดมือถือมักขึ้นต้นด้วยตัวใหญ่/เติมช่องว่างท้าย (ไม่ trim รหัสผ่าน)
+        const res = await api.post(
+          '/auth/login',
+          { email: normalizedEmail, password },
+          { timeout: LOGIN_ATTEMPT_TIMEOUT_MS },
+        );
 
-      LocalStorage.set('user', user.value);
-      LocalStorage.set('token', token.value);
+        invalidateCache();
+        user.value = res.data.user;
+        token.value = res.data.access_token;
+        sessionExpired.value = false;
 
-      return null;
-    } catch (err) {
-      return classifyLoginError(err);
+        LocalStorage.set('user', user.value);
+        LocalStorage.set('token', token.value);
+
+        return null;
+      } catch (err) {
+        if (attempt < maxAttempts && isTransientServerError(err)) {
+          await new Promise((resolve) => setTimeout(resolve, 1_500));
+          continue;
+        }
+        return classifyLoginError(err);
+      }
     }
+
+    return 'unreachable';
   }
 
   function logout() {
@@ -84,6 +106,7 @@ export const useAuthStore = defineStore('auth', () => {
     isBranchAdmin,
     userBranchId,
     login,
+    warmUpServer,
     logout,
     dropExpiredSession,
     expireSession,

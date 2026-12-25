@@ -83,11 +83,88 @@ export class AdminService {
         : undefined;
     const jobWhere: FindOptionsWhere<InspectionJob> | undefined =
       selectedBranchId ? { branchId: selectedBranchId } : undefined;
-    const branchRows = await this.branchRepo.find({
-      where: { status: 'active' },
-      select: { branchId: true, branchName: true },
-      order: { branchName: 'ASC' },
-    });
+    const targetDate: Date = dateString ? new Date(dateString) : new Date();
+    const year: number = targetDate.getFullYear();
+    const month: number = targetDate.getMonth();
+
+    const startOfMonth: Date = new Date(year, month, 1, 0, 0, 0, 0);
+    const endOfMonth: Date = new Date(year, month + 1, 0, 23, 59, 59, 999);
+
+    const roundWhere: FindOptionsWhere<InspectionRound> = selectedBranchId
+      ? {
+          scheduledDate: Between(startOfMonth, endOfMonth),
+          status: Not('CANCELLED'),
+          job: { branchId: selectedBranchId },
+        }
+      : {
+          scheduledDate: Between(startOfMonth, endOfMonth),
+          status: Not('CANCELLED'),
+        };
+
+    // ยิง 3 query หลักแบบขนาน (branch, allJobs, rounds ของเดือน) ลด round-trip กับ Supabase
+    const [branchRows, allJobs, rounds] = await Promise.all([
+      this.branchRepo.find({
+        where: { status: 'active' },
+        select: { branchId: true, branchName: true },
+        order: { branchName: 'ASC' },
+      }),
+      this.jobsRepo.find({
+        where: jobWhere,
+        relations: [
+          'customer',
+          'houseType',
+          'branch',
+          'rounds',
+          'rounds.teamMembers',
+          'rounds.teamMembers.inspector',
+          'rounds.teamMembers.inspector.team',
+          'rounds.teamMembers.team',
+        ],
+        select: {
+          jobId: true,
+          projectName: true,
+          status: true,
+          inspectionType: true,
+          branchId: true,
+          createdAt: true,
+          customer: { customerId: true, fullName: true },
+          houseType: { house_type_id: true, name: true },
+          branch: { branchId: true, branchName: true },
+          rounds: {
+            roundId: true,
+            roundNumber: true,
+            status: true,
+            scheduledDate: true,
+            inspectedAt: true,
+            submittedAt: true,
+            completionPercent: true,
+            teamMembers: {
+              id: true,
+              inspector: {
+                id: true,
+                fullName: true,
+                team: { team_Id: true, team_name: true },
+              },
+              team: { team_Id: true, team_name: true },
+            },
+          },
+        },
+        order: {
+          createdAt: 'DESC',
+        },
+      }),
+      this.roundsRepo.find({
+        where: roundWhere,
+        select: {
+          roundId: true,
+          scheduledDate: true,
+        },
+        order: {
+          scheduledDate: 'ASC',
+        },
+      }),
+    ]);
+
     const branches: DashboardBranchOption[] = branchRows.map((branch) => {
       const fallbackName = `Branch ${branch.branchId}`;
 
@@ -95,55 +172,6 @@ export class AdminService {
         id: branch.branchId,
         name: branch.branchName ?? fallbackName,
       };
-    });
-
-    // ========================================
-    // 1. ดึงสถิติจำนวนงานทั้งหมด (Single Query with relations)
-    // ========================================
-    const allJobs: InspectionJob[] = await this.jobsRepo.find({
-      where: jobWhere,
-      relations: [
-        'customer',
-        'houseType',
-        'branch',
-        'rounds',
-        'rounds.teamMembers',
-        'rounds.teamMembers.inspector',
-        'rounds.teamMembers.inspector.team',
-        'rounds.teamMembers.team',
-      ],
-      select: {
-        jobId: true,
-        projectName: true,
-        status: true,
-        inspectionType: true,
-        branchId: true,
-        createdAt: true,
-        customer: { customerId: true, fullName: true },
-        houseType: { house_type_id: true, name: true },
-        branch: { branchId: true, branchName: true },
-        rounds: {
-          roundId: true,
-          roundNumber: true,
-          status: true,
-          scheduledDate: true,
-          inspectedAt: true,
-          submittedAt: true,
-          completionPercent: true,
-          teamMembers: {
-            id: true,
-            inspector: {
-              id: true,
-              fullName: true,
-              team: { team_Id: true, team_name: true },
-            },
-            team: { team_Id: true, team_name: true },
-          },
-        },
-      },
-      order: {
-        createdAt: 'DESC',
-      },
     });
 
     const totalProjects: number = allJobs.length;
@@ -194,39 +222,6 @@ export class AdminService {
       }
     }
 
-    // ========================================
-    // 2. ดึงรอบตรวจ (InspectionRound) ของเดือนที่ต้องการ
-    //    พร้อม eager load relations เพื่อป้องกัน N+1 problem
-    // ========================================
-    const targetDate: Date = dateString ? new Date(dateString) : new Date();
-    const year: number = targetDate.getFullYear();
-    const month: number = targetDate.getMonth();
-
-    const startOfMonth: Date = new Date(year, month, 1, 0, 0, 0, 0);
-    const endOfMonth: Date = new Date(year, month + 1, 0, 23, 59, 59, 999);
-
-    const roundWhere: FindOptionsWhere<InspectionRound> = selectedBranchId
-      ? {
-          scheduledDate: Between(startOfMonth, endOfMonth),
-          status: Not('CANCELLED'),
-          job: { branchId: selectedBranchId },
-        }
-      : {
-          scheduledDate: Between(startOfMonth, endOfMonth),
-          status: Not('CANCELLED'),
-        };
-
-    const rounds: InspectionRound[] = await this.roundsRepo.find({
-      where: roundWhere,
-      select: {
-        roundId: true,
-        scheduledDate: true,
-      },
-      order: {
-        scheduledDate: 'ASC',
-      },
-    });
-
     const calendarEvents: number[] = rounds
       .filter((round: InspectionRound): boolean => round.scheduledDate !== null)
       .map((round: InspectionRound): number => {
@@ -243,9 +238,7 @@ export class AdminService {
       })
       .filter((day) => day > 0);
 
-    // ========================================
-    // 3. ใช้ 15 งานล่าสุดจาก allJobs (เรียง createdAt DESC อยู่แล้ว ไม่ต้องยิง query ซ้ำ)
-    // ========================================
+    // ใช้ 15 งานล่าสุดจาก allJobs (เรียง createdAt DESC อยู่แล้ว ไม่ต้องยิง query ซ้ำ)
     const recentJobs: InspectionJob[] = allJobs.slice(0, 15);
 
     // ========================================

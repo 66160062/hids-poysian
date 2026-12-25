@@ -19,6 +19,10 @@ declare module 'vue' {
 // timeout สำหรับ flow ตรวจหน้างาน (สัญญาณอ่อน) ไม่ให้ request ค้างตลอดกาล: loader ไม่หาย, การ์ดค้าง "กำลังบันทึก"
 // ใส่เป็นราย request ไม่ตั้งเป็นค่า default เพราะบาง request ใช้เวลานานโดยธรรมชาติ (สร้าง PDF/AI, อัปโหลดแปลน)
 export const REQUEST_TIMEOUT_MS = 20_000;
+// timeout ต่อครั้งของการล็อกอิน — รองรับ Render cold start ที่อาจใช้เวลา 30–60+ วินาที (ใช้คู่กับ auto-retry 1 ครั้ง)
+export const LOGIN_ATTEMPT_TIMEOUT_MS = 35_000;
+// timeout สำหรับหน้าหลัก (Dashboard) เพื่อไม่ให้ loading spinner ค้างตลอดกาล
+export const DASHBOARD_TIMEOUT_MS = 30_000;
 // อัปโหลดรูปผ่าน 4G ช้าใช้เวลานานกว่า request ทั่วไป
 export const UPLOAD_TIMEOUT_MS = 60_000;
 
