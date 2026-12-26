@@ -73,7 +73,8 @@ describe('restarts and parallel processes', () => {
     await stack.startServer();
   });
 
-  it('renders the report of a defect that was added just before', async () => {
+  // Renders the first report, then changes its data. The next render waits 30 s for more changes.
+  const queueReport = async (): Promise<string> => {
     const place = await createDefectPlace(admin.token);
     await must(
       call(
@@ -82,16 +83,40 @@ describe('restarts and parallel processes', () => {
         inspector.token,
       ),
     );
-    const before = await eventually(storedReportUrl, 'the first report');
+    const url = await eventually(storedReportUrl, 'the first report');
     await must(postDefect(inspector.token, round.roundId, place, 'ฝ้ารั่ว'));
+    return url;
+  };
+
+  it('renders the report of a defect that was added just before', async () => {
+    const recovering = { DISABLE_REPORT_SWEEP: 'false' };
+    await stack.stopServer();
+    await stack.startServer(recovering);
+    const before = await queueReport();
 
     await stack.stopServer();
-    await stack.startServer();
+    await stack.startServer(recovering);
 
     await eventually(
       async () => (await storedReportUrl()) !== before,
       'the report that the restart interrupted',
     );
+  });
+
+  it('leaves an interrupted report to the sweep command when DISABLE_REPORT_SWEEP is true', async () => {
+    const disabled = { DISABLE_REPORT_SWEEP: 'true' };
+    await stack.stopServer();
+    await stack.startServer(disabled);
+    const before = await queueReport();
+
+    await stack.stopServer();
+    await stack.startServer(disabled);
+    // Recovery starts 5 s after boot, and a render takes about 2 s here.
+    await new Promise((done) => setTimeout(done, 12_000));
+    expect(await storedReportUrl()).toBe(before);
+
+    await stack.run('dist/cli/sweep-reports.js', [], disabled);
+    expect(await storedReportUrl()).not.toBe(before);
   });
 
   it('keeps one report when two sweep commands render the same round', async () => {

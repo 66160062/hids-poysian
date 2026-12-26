@@ -2,7 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { JwtService } from '@nestjs/jwt';
 import {
-  RECOVERY_INTERVAL_MS,
+  RECOVERY_RECHECK_MS,
   ReportsService,
   SWEEP_INTERVAL_MS,
 } from './reports.service';
@@ -942,10 +942,56 @@ describe('ReportsService', () => {
       expect(regenerate).not.toHaveBeenCalled();
 
       roundRepo.find.mockResolvedValueOnce([{ roundId: 5 }]);
-      await jest.advanceTimersByTimeAsync(RECOVERY_INTERVAL_MS);
+      await jest.advanceTimersByTimeAsync(RECOVERY_RECHECK_MS);
 
       expect(regenerate).toHaveBeenCalledTimes(1);
       expect(regenerate).toHaveBeenCalledWith(5);
+    });
+
+    // A developer's backend can share the live database, and it renders through a localhost page.
+    it.each(['true', 'TRUE'])(
+      'are left alone when DISABLE_REPORT_SWEEP is %s',
+      async (flag) => {
+        process.env.DISABLE_REPORT_SWEEP = flag;
+        try {
+          const regenerate = jest
+            .spyOn(service, 'regenerateIfChanged')
+            .mockResolvedValue(null);
+          roundRepo.find.mockResolvedValue([{ roundId: 5 }]);
+
+          service.onModuleInit();
+          service.onApplicationBootstrap();
+          await jest.advanceTimersByTimeAsync(
+            SWEEP_INTERVAL_MS + RECOVERY_RECHECK_MS,
+          );
+
+          expect(roundRepo.find).not.toHaveBeenCalled();
+          expect(regenerate).not.toHaveBeenCalled();
+        } finally {
+          delete process.env.DISABLE_REPORT_SWEEP;
+        }
+      },
+    );
+
+    it('are not marked at shutdown when DISABLE_REPORT_SWEEP is true', async () => {
+      process.env.DISABLE_REPORT_SWEEP = 'true';
+      try {
+        service.scheduleRegeneration(5);
+
+        await service.onModuleDestroy();
+
+        expect(roundRepo.update).not.toHaveBeenCalled();
+      } finally {
+        delete process.env.DISABLE_REPORT_SWEEP;
+      }
+    });
+
+    it('are looked for twice after boot and then left to the hourly sweep', async () => {
+      service.onApplicationBootstrap();
+
+      await jest.advanceTimersByTimeAsync(24 * 60 * 60_000);
+
+      expect(roundRepo.find).toHaveBeenCalledTimes(2);
     });
 
     it('are not retried right away when they fail', async () => {
@@ -955,7 +1001,7 @@ describe('ReportsService', () => {
       roundRepo.find.mockResolvedValue([{ roundId: 5 }]);
 
       service.onApplicationBootstrap();
-      await jest.advanceTimersByTimeAsync(RECOVERY_INTERVAL_MS * 2);
+      await jest.advanceTimersByTimeAsync(RECOVERY_RECHECK_MS * 2);
 
       expect(regenerate).toHaveBeenCalledTimes(1);
     });

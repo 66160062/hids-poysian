@@ -31,9 +31,13 @@ export interface Stack {
   /** Sends SIGTERM and waits for the exit, like a deploy on Render does. */
   stopServer: () => Promise<void>;
   /** Starts the server again on the same database and fake services. */
-  startServer: () => Promise<void>;
+  startServer: (extraEnv?: NodeJS.ProcessEnv) => Promise<void>;
   /** Runs a script of the backend with the environment of the server. */
-  run: (script: string, args?: string[]) => Promise<void>;
+  run: (
+    script: string,
+    args?: string[],
+    extraEnv?: NodeJS.ProcessEnv,
+  ) => Promise<void>;
   stop: () => Promise<void>;
 }
 
@@ -169,11 +173,15 @@ export const startStack = async (options: StackOptions): Promise<Stack> => {
   const log: string[] = [];
   let server: ChildProcess | undefined;
 
-  const startServer = async () => {
+  const startServer = async (extraEnv: NodeJS.ProcessEnv = {}) => {
     server = spawn(
       process.execPath,
       ['--import', SIGTERM_OVER_IPC, SERVER_ENTRY],
-      { env, cwd, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] },
+      {
+        env: { ...env, ...extraEnv },
+        cwd,
+        stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
+      },
     );
     for (const stream of [server.stdout, server.stderr]) {
       stream?.on('data', (chunk: Buffer) => {

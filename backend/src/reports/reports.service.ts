@@ -49,8 +49,9 @@ const THUMB_WARM_CONCURRENCY = 4;
 const SHUTDOWN_RENDER_WAIT_MS = 10_000;
 // The print page calls this API, so the server must be listening before the first render.
 const RECOVERY_DELAY_MS = 5_000;
-// In a rolling deploy the old process stops after the new one started, so one look at boot is too early.
-export const RECOVERY_INTERVAL_MS = 5 * 60_000;
+// Render stops the old process 60 s after the new one takes the traffic, so one look at boot is too early.
+// Two looks per boot, not a poll: the database bills for egress, and the hourly sweep covers the rest.
+export const RECOVERY_RECHECK_MS = 5 * 60_000;
 
 export type ReportLocale = 'th-TH' | 'en-US';
 
@@ -81,7 +82,7 @@ export class ReportsService
   private readonly sweepFailedAt = new Map<number, number>();
   private browserPromise: Promise<Browser> | null = null;
   private sweepTimer: NodeJS.Timeout | null = null;
-  private recoveryTimer: NodeJS.Timeout | null = null;
+  private recoveryTimers: NodeJS.Timeout[] = [];
 
   constructor(
     @InjectRepository(InspectionRound)
@@ -98,10 +99,14 @@ export class ReportsService
     private readonly summaryNoteTranslator: SummaryNoteTranslator,
   ) {}
 
+  // Set on a process that must not touch reports nobody asked it for, such as a developer's backend on
+  // a shared database: it would render them through its own localhost page and replace the real ones.
+  private isBackgroundWorkDisabled(): boolean {
+    return process.env.DISABLE_REPORT_SWEEP?.trim().toLowerCase() === 'true';
+  }
+
   onModuleInit(): void {
-    if (process.env.DISABLE_REPORT_SWEEP === 'true') {
-      return;
-    }
+    if (this.isBackgroundWorkDisabled()) return;
     this.sweepTimer = setInterval(() => {
       this.sweepStaleRounds().catch((error: unknown) => {
         this.logger.error(
@@ -115,6 +120,7 @@ export class ReportsService
   }
 
   onApplicationBootstrap(): void {
+    if (this.isBackgroundWorkDisabled()) return;
     const recover = () => {
       this.renderInterruptedReports().catch((error: unknown) => {
         this.logger.error(
@@ -123,13 +129,14 @@ export class ReportsService
         );
       });
     };
-    setTimeout(recover, RECOVERY_DELAY_MS).unref();
-    this.recoveryTimer = setInterval(recover, RECOVERY_INTERVAL_MS).unref();
+    this.recoveryTimers = [RECOVERY_DELAY_MS, RECOVERY_RECHECK_MS].map(
+      (delay) => setTimeout(recover, delay).unref(),
+    );
   }
 
   async onModuleDestroy(): Promise<void> {
-    await this.markInterruptedReports();
-    if (this.recoveryTimer) clearInterval(this.recoveryTimer);
+    if (!this.isBackgroundWorkDisabled()) await this.markInterruptedReports();
+    for (const timer of this.recoveryTimers) clearTimeout(timer);
 
     if (this.sweepTimer) {
       clearInterval(this.sweepTimer);
