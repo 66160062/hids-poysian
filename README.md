@@ -68,29 +68,7 @@ cd backend
 npm install
 ```
 
-สร้างไฟล์ `.env` ในโฟลเดอร์ `backend/` โดยกำหนดค่าตัวแปรดังนี้:
-
-```
-DB_HOST=
-DB_PORT=
-DB_USERNAME=
-DB_PASSWORD=
-DB_DATABASE=
-
-SUPABASE_URL=
-SUPABASE_SERVICE_ROLE_KEY=
-
-JWT_SECRET=
-
-SMTP_HOST=
-SMTP_PORT=
-SMTP_SECURE=
-SMTP_USER=
-SMTP_PASS=
-
-GROQ_API_KEY=
-GEMINI_API_KEY=
-```
+คัดลอก `backend/.env.example` เป็น `backend/.env` แล้วเติมค่า ไฟล์ตัวอย่างอธิบายตัวแปรทุกตัว ถ้าตัวแปรที่จำเป็นขาดหรือผิดรูปแบบ backend จะไม่เริ่มทำงาน และบอกชื่อตัวแปรที่ต้องแก้ทั้งหมดในครั้งเดียว
 
 รันเซิร์ฟเวอร์:
 
