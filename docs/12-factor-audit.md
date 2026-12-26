@@ -3,7 +3,7 @@
 ให้คะแนน HIDS ตาม [12 factors](https://12factor.net) ข้อละ 0–10 ต่ำกว่า 7 ถือว่าต่ำและต้องแก้
 
 - คะแนน "ก่อน" วัดที่ commit `1f540e4` เลขบรรทัดในหัวข้อ "ก่อน" อ้างอิง commit นี้
-- คะแนน "หลัง" วัดที่ commit `7ccabb4` เลขบรรทัดในหัวข้อ "หลัง" อ้างอิง commit นี้
+- คะแนน "หลัง" วัดที่ commit `fc2f6b1` เลขบรรทัดในหัวข้อ "หลัง" อ้างอิง commit นี้
 - คะแนนเป็นการประเมินจากโค้ดใน repo และผลทดสอบในเครื่อง ไม่ได้เข้าไปดูค่าจริงบน Render หรือ Supabase
 
 | Factor | ก่อน | หลัง | Commit |
@@ -13,7 +13,7 @@
 | III. Config | **4** | 9 | `e0d21a9` |
 | IV. Backing services | **6** | 8 | `3b69ea5` |
 | V. Build, release, run | **6** | 8 | `1a0d80d` |
-| VI. Processes | **5** | 8 | `19c1496` |
+| VI. Processes | **5** | 7 | `19c1496`, `fc2f6b1` |
 | VII. Port binding | 9 | 9 | |
 | VIII. Concurrency | **4** | 7 | `7ccabb4` |
 | IX. Disposability | **3** | 7 | `eb0028d` |
@@ -70,13 +70,13 @@
 
 **หลัง**
 
-- ชุด e2e รัน build, release และ run แยกกันตามลำดับจริง (`backend/test/support/stack.ts:156`)
+- ชุด e2e รัน build, release และ run แยกกันตามลำดับจริง (`backend/test/support/stack.ts:160`)
 - log ตอนเริ่มบอก commit (`backend/src/main.ts:33`)
 - ถ้าไม่มีขั้น release server ยังรัน migration ให้เองเหมือนเดิม
 
 เพิ่มคะแนนได้โดยตั้งขั้น release บน Render (ดูข้อ 3 ด้านล่าง)
 
-## VI. Processes: 5 → 8
+## VI. Processes: 5 → 7
 
 **ก่อน**
 
@@ -84,10 +84,11 @@
 
 **หลัง**
 
-- ตอนปิด server จดรอบที่ยังสร้าง PDF ไม่เสร็จลงฐานข้อมูล (`backend/src/reports/reports.service.ts:162`)
-- process ถัดไปสร้างต่อเองภายใน 5 วินาทีถึง 5 นาที (`:187`)
+- ตอนปิด server จดรอบที่ยังสร้าง PDF ไม่เสร็จลงฐานข้อมูล (`backend/src/reports/reports.service.ts:169`)
+- process ถัดไปหารอบเหล่านั้นสองครั้งหลัง boot คือที่ 5 วินาทีและ 5 นาที แล้วสร้างต่อ (`:194`)
+- process ที่ตั้ง `DISABLE_REPORT_SWEEP=true` ไม่ทำทั้งสองอย่าง (`:104`) งานค้างต้องรอ `npm run reports:sweep` ซึ่งทำได้ครั้งละไม่เกิน 3 รอบ
 
-เพิ่มคะแนนได้โดยเก็บคิวไว้ในฐานข้อมูลตั้งแต่ตอนสั่งงาน ตอนนี้ถ้า process ถูก kill ทันที ต้องรอ sweep รายชั่วโมง
+เพิ่มคะแนนได้โดยเก็บคิวไว้ในฐานข้อมูลตั้งแต่ตอนสั่งงาน ตอนนี้ถ้า process ถูก kill ทันทีหรือเปิด flag ไว้ ต้องรอ sweep รายชั่วโมง
 
 ## VII. Port binding: 9 → 9
 
@@ -103,7 +104,7 @@
 
 **หลัง**
 
-- instance ที่เซฟทีหลังลบไฟล์ของตัวเองและใช้ไฟล์ของอีกฝ่าย (`backend/src/reports/reports.service.ts:561`) มี e2e ที่รันสอง process พร้อมกัน
+- instance ที่เซฟทีหลังลบไฟล์ของตัวเองและใช้ไฟล์ของอีกฝ่าย (`backend/src/reports/reports.service.ts:568`) มี e2e ที่รันสอง process พร้อมกัน
 - `npm run reports:sweep` แยก sweep ออกจาก web ได้ (`backend/package.json:16`)
 
 เพิ่มคะแนนได้โดยแยก Chromium ไปอยู่ใน worker ตอนนี้ยังใช้หน่วยความจำก้อนเดียวกับ API
@@ -117,7 +118,7 @@
 
 **หลัง**
 
-- รออีเมลไม่เกิน 15 วินาที (`backend/src/inspection-rounds/inspection-rounds.service.ts:1330`) แล้วรอ PDF อีกไม่เกิน 10 วินาที (`backend/src/reports/reports.service.ts:147`) รวมแล้วไม่เกิน 30 วินาทีที่ Render ให้
+- รออีเมลไม่เกิน 15 วินาที (`backend/src/inspection-rounds/inspection-rounds.service.ts:1330`) แล้วรอ PDF อีกไม่เกิน 10 วินาที (`backend/src/reports/reports.service.ts:154`) รวมแล้วไม่เกิน 30 วินาทีที่ Render ให้
 - ถ้าอีเมลไม่ทัน log บอกเลขรอบ
 
 เพิ่มคะแนนได้โดยเก็บอีเมลที่ต้องส่งไว้ในฐานข้อมูลแล้วส่งซ้ำได้ ตอนนี้อีเมลที่ใช้เวลาเกิน 15 วินาทียังหาย แต่มี log ให้ตามส่ง
@@ -169,7 +170,11 @@
    ถ้าขาดหรือผิดรูปแบบ server ใหม่จะไม่เริ่มทำงาน และ log บอกชื่อตัวแปร ถ้าเดิมไม่ได้ตั้ง `NODE_ENV=production` แปลว่า `synchronize` เคยทำงานกับฐานข้อมูลจริง และ `DB_SSL` จะเปลี่ยนเป็นเปิดเมื่อตั้งค่านี้
 2. **สำรองฐานข้อมูล** ใน Supabase → Database → Backups หรือใช้ `pg_dump` การ deploy ครั้งแรกจะรัน `InitialSchema` ซึ่งไม่แก้ตารางที่มีอยู่ เพิ่มแค่หนึ่งแถวในตาราง `migrations`
 3. **แยกขั้น release (ไม่บังคับ)** ถ้า plan ของ Render รองรับ Pre-Deploy Command ให้ใส่ `npm run migration:run:prod` (root directory เป็น `backend`) แล้วตั้ง `DB_MIGRATIONS_RUN=false`
-4. **ก่อนเพิ่มเป็นหลาย instance** สร้าง Render Cron Job ที่รัน `npm run reports:sweep` ทุกชั่วโมงด้วย environment เดียวกัน แล้วตั้ง `DISABLE_REPORT_SWEEP=true` ที่ web service
-5. **แยกฐานข้อมูล dev** เปลี่ยน `DB_*` และ `SUPABASE_*` ใน `backend/.env` ของแต่ละเครื่องจาก production เป็น `docker compose up -d` และ Supabase project สำหรับ dev มิฉะนั้นการเปิด branch ที่มี migration ใหม่จะแก้ฐานข้อมูลจริง
+4. **ก่อนเพิ่มเป็นหลาย instance** สร้าง Render Cron Job ที่รัน `npm run reports:sweep` ทุกชั่วโมงด้วย environment เดียวกัน แล้วตั้ง `DISABLE_REPORT_SWEEP=true` ที่ web service ห้ามตั้ง flag โดยไม่มี Cron Job เพราะเมื่อเปิด flag งานนี้เป็นตัวเดียวที่สร้าง PDF ที่ค้างจากการ restart ต่อ PDF จึงอาจล้าหลังได้ถึงหนึ่งชั่วโมง หรือนานกว่านั้นถ้าค้างเกิน 3 รอบ
+5. **แยกฐานข้อมูล dev** เปลี่ยน `DB_*` และ `SUPABASE_*` ใน `backend/.env` ของแต่ละเครื่องจาก production เป็น `docker compose up -d` และ Supabase project สำหรับ dev ระหว่างที่ยังใช้ร่วมกัน ให้ตั้งสองตัวนี้ในเครื่อง dev:
+   - `DISABLE_REPORT_SWEEP=true` ไม่อย่างนั้นเครื่อง dev จะสร้าง PDF ผ่านหน้า localhost ทับรายงานจริง
+   - `DB_MIGRATIONS_RUN=false` ไม่อย่างนั้นการเปิด branch ที่มี migration ใหม่จะแก้ฐานข้อมูลจริง
+
+   สองตัวนี้ไม่ได้กันทุกอย่าง การแก้ข้อมูลหรือเปิดรายงานที่ล้าหลังผ่าน backend ในเครื่องยังสร้าง PDF ทับของจริงได้
 6. **เทียบเวอร์ชัน Postgres** รัน `select version();` ใน Supabase SQL Editor ถ้าไม่ใช่ 16 ให้แก้ image ใน `compose.yaml` และ `.github/workflows/ci.yml`
 7. **บังคับ CI** เพิ่ม job `e2e` เป็น required check ของ branch `main` บน GitHub
