@@ -1,4 +1,3 @@
-import { hash } from 'bcrypt';
 import { DataSource } from 'typeorm';
 
 const LOCAL_HOSTS = ['localhost', '127.0.0.1', '::1'];
@@ -54,16 +53,4 @@ export const recreateDatabase = async (db: TestDatabase): Promise<void> => {
 export const SUPER_ADMIN = {
   email: 'super@hids.test',
   password: 'super-admin-pass',
-};
-
-/** The API has no public sign-up, so the first account has to come from SQL. */
-export const seedSuperAdmin = async (db: TestDatabase): Promise<void> => {
-  const password = await hash(SUPER_ADMIN.password, 4);
-  await withConnection(db, (connection) =>
-    connection.query(
-      `INSERT INTO "user" (full_name, phone_number, email, password, role)
-       VALUES ('Super Admin', '0800000000', $1, $2, 'super_admin')`,
-      [SUPER_ADMIN.email, password],
-    ),
-  );
 };

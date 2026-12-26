@@ -58,6 +58,9 @@ export const ENV_RULES: Record<string, Rule> = {
 
   DISABLE_REPORT_SWEEP: { check: boolean },
 
+  // Only for `npm run admin:create`.
+  ADMIN_PASSWORD: {},
+
   // Render sets this one.
   RENDER_GIT_COMMIT: {},
 };

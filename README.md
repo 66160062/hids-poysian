@@ -86,6 +86,7 @@ npm run test           # unit tests
 npm run test:e2e       # e2e tests (ต้องมี Postgres จาก `docker compose up -d` ที่ root)
 npm run test:cov       # test coverage
 npm run lint           # eslint (ไม่แก้ไฟล์ ใช้ lint:fix ถ้าต้องการแก้อัตโนมัติ)
+npm run admin:create -- --email=<email> --name=<ชื่อ>   # สร้าง super admin คนแรก (ต้อง build ก่อน และส่งรหัสผ่านทาง ADMIN_PASSWORD)
 npm run migrate:house-plans   # สคริปต์ migrate ข้อมูลผังบ้าน
 npm run eval:ai-summary       # ประเมินผล AI summary
 ```

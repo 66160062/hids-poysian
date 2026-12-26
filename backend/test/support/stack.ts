@@ -9,7 +9,7 @@ import {
 } from './fake-services';
 import {
   recreateDatabase,
-  seedSuperAdmin,
+  SUPER_ADMIN,
   testDatabase,
   TestDatabase,
 } from './test-database';
@@ -92,6 +92,23 @@ const migrate = (env: NodeJS.ProcessEnv, cwd: string): void => {
   );
 };
 
+/** `npm run admin:create`: the API has no public sign-up, so the first account comes from here. */
+const createAdmin = (env: NodeJS.ProcessEnv, cwd: string): void => {
+  execFileSync(
+    process.execPath,
+    [
+      join(BACKEND, 'dist/cli/create-admin.js'),
+      `--email=${SUPER_ADMIN.email}`,
+      '--name=Super Admin',
+    ],
+    {
+      env: { ...env, ADMIN_PASSWORD: SUPER_ADMIN.password },
+      cwd,
+      stdio: ['ignore', 'ignore', 'inherit'],
+    },
+  );
+};
+
 const isUp = (url: string): Promise<boolean> =>
   fetch(url).then(
     (response) => response.ok,
@@ -137,6 +154,7 @@ export const startStack = async (options: StackOptions): Promise<Stack> => {
   // The app reads .env from its working directory, and backend/.env can hold live credentials.
   const cwd = mkdtempSync(join(tmpdir(), 'hids-e2e-'));
   migrate(env, cwd);
+  createAdmin(env, cwd);
 
   const log: string[] = [];
   const server = spawn(process.execPath, [SERVER_ENTRY], {
@@ -157,7 +175,6 @@ export const startStack = async (options: StackOptions): Promise<Stack> => {
   };
   try {
     await waitUntilUp(apiUrl, server, log);
-    await seedSuperAdmin(database);
   } catch (error) {
     await stop();
     throw error;
