@@ -1,5 +1,9 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { AuthService } from './auth.service';
+import {
+  AuthService,
+  STAFF_SESSION_MAX_SECONDS,
+  STAFF_TOKEN_SECONDS,
+} from './auth.service';
 import { UsersService } from '../users/users.service';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
@@ -443,6 +447,78 @@ describe('AuthService', () => {
         contractorShareToken: null,
       }),
     );
+  });
+
+  describe('renewStaffSession', () => {
+    const NOW = 1_800_000_000;
+    const session = {
+      sub: 3,
+      email: 'old@example.com',
+      role: 'admin',
+      branchId: 1,
+      authAt: NOW - 3600,
+      iat: NOW - 1800,
+      exp: NOW + 1800,
+    };
+
+    beforeEach(() => {
+      jest.spyOn(Date, 'now').mockReturnValue(NOW * 1000);
+      authUsersRepo.findOne.mockResolvedValue({
+        id: 3,
+        email: 'new@example.com',
+        role: 'inspector',
+        branchId: 2,
+      });
+    });
+
+    afterEach(() => jest.restoreAllMocks());
+
+    it('issues a full-length token with the current role and the original sign-in time', async () => {
+      const result = await service.renewStaffSession(session);
+
+      expect(jwtService.signAsync).toHaveBeenCalledWith(
+        {
+          sub: 3,
+          email: 'new@example.com',
+          role: 'inspector',
+          branchId: 2,
+          authAt: session.authAt,
+        },
+        { expiresIn: STAFF_TOKEN_SECONDS },
+      );
+      expect(result.user).toMatchObject({ id: 3, role: 'inspector' });
+    });
+
+    it('counts from iat for tokens issued before authAt existed', async () => {
+      await service.renewStaffSession({ ...session, authAt: undefined });
+
+      expect(jwtService.signAsync).toHaveBeenCalledWith(
+        expect.objectContaining({ authAt: session.iat }),
+        expect.anything(),
+      );
+    });
+
+    it('never extends a session past the maximum age', async () => {
+      const authAt = NOW - STAFF_SESSION_MAX_SECONDS + 600;
+      await service.renewStaffSession({ ...session, authAt });
+      expect(jwtService.signAsync).toHaveBeenCalledWith(expect.anything(), {
+        expiresIn: 600,
+      });
+
+      await expect(
+        service.renewStaffSession({ ...session, authAt: authAt - 600 }),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+    });
+
+    it('refuses a deleted account and a token without a user id', async () => {
+      await expect(
+        service.renewStaffSession({ ...session, sub: undefined as never }),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      authUsersRepo.findOne.mockResolvedValue(null);
+      await expect(service.renewStaffSession(session)).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+    });
   });
 
   describe('tryVerifyBearerToken', () => {

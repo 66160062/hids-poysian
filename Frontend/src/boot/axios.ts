@@ -60,7 +60,7 @@ export default defineBoot(({ app, router }) => {
           },
           auth.token,
         );
-        if (isCurrentSession) {
+        if (isCurrentSession && !auth.adoptNewerSession()) {
           auth.expireSession();
           // พาไปหน้า login แทนที่จะปล่อยหน้าค้างโชว์ error (ไม่แตะลูกค้า/ผู้รับเหมาที่เข้าผ่านลิงก์)
           const current = router.currentRoute.value;

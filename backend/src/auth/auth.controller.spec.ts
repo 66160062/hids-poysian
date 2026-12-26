@@ -80,6 +80,17 @@ describe('AuthController', () => {
     expect(guards).toEqual([AuthGuard, StaffGuard]);
   });
 
+  it('renew requires AuthGuard and StaffGuard', () => {
+    const handler = Object.getOwnPropertyDescriptor(
+      AuthController.prototype,
+      'renew',
+    )?.value as object;
+    expect(Reflect.getMetadata('__guards__', handler)).toEqual([
+      AuthGuard,
+      StaffGuard,
+    ]);
+  });
+
   it('createShareCode returns existing code, or a rotated one', async () => {
     await expect(controller.createShareCode(3, {})).resolves.toEqual({
       code: 'Ab3dE9xQ2k',

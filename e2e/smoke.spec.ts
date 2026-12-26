@@ -48,6 +48,28 @@ test('a wrong password shows an error and stays on the login page', async ({ pag
   await expect(page).toHaveURL(/#\/login/);
 });
 
+test('using the app renews the session, and leaving it idle ends it', async ({ page }) => {
+  const inspector = await createAccount(await loginAsSuperAdmin(), 'inspector');
+  await page.clock.install();
+  await logIn(page, inspector.email);
+  await expect(page).toHaveURL(/#\/inspector/);
+
+  await page.clock.fastForward('01:00:00');
+  const [renewal] = await Promise.all([
+    page.waitForResponse((response) => response.url().endsWith('/auth/renew')),
+    page.keyboard.press('Shift'),
+  ]);
+  expect(renewal.status()).toBe(201);
+  const { access_token: renewed } = (await renewal.json()) as { access_token: string };
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem('token')))
+    .toContain(renewed);
+
+  await page.clock.fastForward('09:00:00');
+  await page.goto('/#/inspector/profile');
+  await expect(page).toHaveURL(/#\/login/);
+});
+
 test('an inspection goes from the inspector to the customer', async ({ page, browser }) => {
   let admin!: Account;
   let inspector!: Account;
