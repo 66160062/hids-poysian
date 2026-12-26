@@ -1,0 +1,146 @@
+import { ChildProcess, spawn } from 'child_process';
+import { existsSync, mkdtempSync } from 'fs';
+import { tmpdir } from 'os';
+import { join, resolve } from 'path';
+import {
+  FakeServices,
+  PRINT_STUB_PATH,
+  startFakeServices,
+} from './fake-services';
+import {
+  recreateDatabase,
+  seedSuperAdmin,
+  testDatabase,
+  TestDatabase,
+} from './test-database';
+
+const SERVER_ENTRY = resolve(__dirname, '../../dist/main.js');
+const START_TIMEOUT_MS = 60_000;
+const LOG_LINES_ON_FAILURE = 40;
+
+export interface Stack {
+  apiUrl: string;
+  fakesUrl: string;
+  database: TestDatabase;
+  stop: () => Promise<void>;
+}
+
+export interface StackOptions {
+  database: string;
+  port: number;
+  /** Where Puppeteer opens the print page. Defaults to a stub that is ready at once. */
+  frontendUrl?: string;
+}
+
+// Only what Node and Chrome need to run. Real keys in the developer's shell never reach the server.
+const systemEnv = (): NodeJS.ProcessEnv =>
+  Object.fromEntries(
+    [
+      'PATH',
+      'Path',
+      'HOME',
+      'USERPROFILE',
+      'LOCALAPPDATA',
+      'APPDATA',
+      'SystemRoot',
+      'TEMP',
+      'TMP',
+      'TMPDIR',
+      'PUPPETEER_CACHE_DIR',
+      'PUPPETEER_EXECUTABLE_PATH',
+    ].flatMap((key) => (process.env[key] ? [[key, process.env[key]]] : [])),
+  );
+
+const serverEnv = (
+  database: TestDatabase,
+  fakes: FakeServices,
+  options: StackOptions,
+): NodeJS.ProcessEnv => ({
+  ...systemEnv(),
+  PORT: String(options.port),
+  DB_HOST: database.host,
+  DB_PORT: String(database.port),
+  DB_USERNAME: database.username,
+  DB_PASSWORD: database.password,
+  DB_DATABASE: database.database,
+  DB_SYNCHRONIZE: 'true',
+  JWT_SECRET: 'e2e-only-secret',
+  SUPABASE_URL: fakes.url,
+  SUPABASE_SERVICE_ROLE_KEY: 'e2e-only-key',
+  SMTP_HOST: '127.0.0.1',
+  SMTP_PORT: String(fakes.smtpPort),
+  SMTP_USER: 'noreply@hids.test',
+  SMTP_PASS: 'e2e-only-pass',
+  FRONTEND_URL: options.frontendUrl ?? `${fakes.url}${PRINT_STUB_PATH}`,
+  LINK_BASE_URL: options.frontendUrl ?? 'http://frontend.hids.test',
+  DISABLE_REPORT_SWEEP: 'true',
+});
+
+const isUp = (url: string): Promise<boolean> =>
+  fetch(url).then(
+    (response) => response.ok,
+    () => false,
+  );
+
+const waitUntilUp = async (
+  url: string,
+  server: ChildProcess,
+  log: string[],
+): Promise<void> => {
+  const deadline = Date.now() + START_TIMEOUT_MS;
+  while (Date.now() < deadline && server.exitCode === null) {
+    if (await isUp(url)) return;
+    await new Promise((done) => setTimeout(done, 200));
+  }
+  throw new Error(
+    `Backend did not start (exit code ${server.exitCode}):\n${log.slice(-LOG_LINES_ON_FAILURE).join('')}`,
+  );
+};
+
+const stopProcess = (server: ChildProcess): Promise<void> =>
+  new Promise((done) => {
+    if (server.exitCode !== null || server.signalCode !== null) return done();
+    server.once('exit', () => done());
+    server.kill();
+  });
+
+/** Runs the built backend like production does, against a new local database and fake services. */
+export const startStack = async (options: StackOptions): Promise<Stack> => {
+  if (!existsSync(SERVER_ENTRY)) {
+    throw new Error('dist/main.js is missing. Run "npm run build" first.');
+  }
+  const apiUrl = `http://127.0.0.1:${options.port}`;
+  if (await isUp(apiUrl)) {
+    throw new Error(`Something is already listening on ${apiUrl}`);
+  }
+  const database = testDatabase(options.database);
+  await recreateDatabase(database);
+  const fakes = await startFakeServices();
+
+  const log: string[] = [];
+  const server = spawn(process.execPath, [SERVER_ENTRY], {
+    env: serverEnv(database, fakes, options),
+    // The app reads .env from its working directory, and backend/.env can hold live credentials.
+    cwd: mkdtempSync(join(tmpdir(), 'hids-e2e-')),
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  for (const stream of [server.stdout, server.stderr]) {
+    stream.on('data', (chunk: Buffer) => {
+      log.push(chunk.toString());
+      if (process.env.E2E_SERVER_LOG) process.stdout.write(chunk);
+    });
+  }
+
+  const stop = async () => {
+    await stopProcess(server);
+    await fakes.stop();
+  };
+  try {
+    await waitUntilUp(apiUrl, server, log);
+    await seedSuperAdmin(database);
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+  return { apiUrl, fakesUrl: fakes.url, database, stop };
+};

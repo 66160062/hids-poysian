@@ -3,6 +3,10 @@
   "rootDir": ".",
   "testEnvironment": "node",
   "testRegex": ".e2e-spec.ts$",
+  "testTimeout": 60000,
+  "maxWorkers": 2,
+  "globalSetup": "./global-setup.ts",
+  "globalTeardown": "./global-teardown.ts",
   "transform": {
     "^.+\\.(t|j)s$": "ts-jest"
   }
