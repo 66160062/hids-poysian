@@ -108,6 +108,8 @@ npm install
 ```
 # URL ของ backend ที่ frontend จะเรียกใช้งาน
 VITE_API_URL=http://localhost:3000
+# รูปที่รายงานใช้แทนจุดที่ไม่มีรูป ถ้าไม่ตั้งจะใช้รูปใน Supabase ของ production
+VITE_UNKNOWN_DEFECT_IMAGE_URL=
 ```
 
 รันแอปในโหมดพัฒนา:
