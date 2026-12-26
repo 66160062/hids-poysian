@@ -2,11 +2,12 @@ import {
   BeforeApplicationShutdown,
   Injectable,
   Logger,
+  OnApplicationBootstrap,
   OnModuleDestroy,
   OnModuleInit,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, Not, Repository } from 'typeorm';
+import { In, IsNull, Not, Repository } from 'typeorm';
 import { createHash } from 'crypto';
 import { JwtService } from '@nestjs/jwt';
 import puppeteer from 'puppeteer';
@@ -46,12 +47,20 @@ const REPORT_ROOT_SELECTOR = '[data-report-ready]';
 const THUMB_WARM_CONCURRENCY = 4;
 // Render waits 30 s after SIGTERM. The approval emails get the first 15 s (InspectionRoundsService).
 const SHUTDOWN_RENDER_WAIT_MS = 10_000;
+// The print page calls this API, so the server must be listening before the first render.
+const RECOVERY_DELAY_MS = 5_000;
+// In a rolling deploy the old process stops after the new one started, so one look at boot is too early.
+export const RECOVERY_INTERVAL_MS = 5 * 60_000;
 
 export type ReportLocale = 'th-TH' | 'en-US';
 
 @Injectable()
 export class ReportsService
-  implements OnModuleInit, OnModuleDestroy, BeforeApplicationShutdown
+  implements
+    OnModuleInit,
+    OnApplicationBootstrap,
+    OnModuleDestroy,
+    BeforeApplicationShutdown
 {
   private readonly logger = new Logger(ReportsService.name);
   private readonly debounceTimers = new Map<string, NodeJS.Timeout>();
@@ -72,6 +81,7 @@ export class ReportsService
   private readonly sweepFailedAt = new Map<number, number>();
   private browserPromise: Promise<Browser> | null = null;
   private sweepTimer: NodeJS.Timeout | null = null;
+  private recoveryTimer: NodeJS.Timeout | null = null;
 
   constructor(
     @InjectRepository(InspectionRound)
@@ -104,7 +114,23 @@ export class ReportsService
     this.sweepTimer.unref();
   }
 
-  onModuleDestroy(): void {
+  onApplicationBootstrap(): void {
+    const recover = () => {
+      this.renderInterruptedReports().catch((error: unknown) => {
+        this.logger.error(
+          'Could not look for reports that the last shutdown interrupted',
+          error instanceof Error ? error.stack : String(error),
+        );
+      });
+    };
+    setTimeout(recover, RECOVERY_DELAY_MS).unref();
+    this.recoveryTimer = setInterval(recover, RECOVERY_INTERVAL_MS).unref();
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    await this.markInterruptedReports();
+    if (this.recoveryTimer) clearInterval(this.recoveryTimer);
+
     if (this.sweepTimer) {
       clearInterval(this.sweepTimer);
       this.sweepTimer = null;
@@ -128,6 +154,58 @@ export class ReportsService
       await (await pendingBrowser).close();
     } catch {
       // ปิดไม่ได้ก็ปล่อยให้ตายไปพร้อม process ไม่มีอะไรให้กู้ต่อ
+    }
+  }
+
+  // The render queue lives in memory. Clearing the hash is how the next process learns what was in it.
+  // A render that still finishes during the shutdown writes the hash back.
+  private async markInterruptedReports(): Promise<void> {
+    const thaiSuffix = ':th-TH';
+    const roundIds = [
+      ...this.debounceTimers.keys(),
+      ...this.inFlight.keys(),
+      ...this.pendingAfterInFlight.keys(),
+    ]
+      .filter((key) => key.endsWith(thaiSuffix))
+      .map((key) => Number(key.slice(0, -thaiSuffix.length)));
+    if (roundIds.length === 0) return;
+    try {
+      await this.roundRepo.update(
+        { roundId: In(roundIds), status: Not('APPROVED') },
+        { lastPdfHash: null },
+      );
+    } catch (error) {
+      this.logger.error(
+        `Could not mark the interrupted reports of rounds ${roundIds.join(', ')}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
+  }
+
+  // Reads only marked rounds, so with nothing to recover this costs one small query.
+  // The hourly sweep covers a process that was killed before it could mark its work.
+  private async renderInterruptedReports(): Promise<void> {
+    const rounds = await this.roundRepo.find({
+      where: {
+        inspectedAt: Not(IsNull()),
+        status: Not('APPROVED'),
+        lastPdfHash: IsNull(),
+        lastPdfUrl: Not(IsNull()),
+      },
+      select: ['roundId'],
+      take: SWEEP_MAX_PER_RUN,
+    });
+    for (const { roundId } of rounds) {
+      const failedAt = this.sweepFailedAt.get(roundId);
+      if (failedAt && Date.now() - failedAt < SWEEP_RETRY_AFTER_MS) continue;
+      this.logger.log(`Round ${roundId}: resuming an interrupted report`);
+      await this.regenerateIfChanged(roundId).catch((error: unknown) => {
+        this.sweepFailedAt.set(roundId, Date.now());
+        this.logger.error(
+          `Round ${roundId}: could not resume the interrupted report`,
+          error instanceof Error ? error.stack : String(error),
+        );
+      });
     }
   }
 

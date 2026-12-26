@@ -1,7 +1,11 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { JwtService } from '@nestjs/jwt';
-import { ReportsService, SWEEP_INTERVAL_MS } from './reports.service';
+import {
+  RECOVERY_INTERVAL_MS,
+  ReportsService,
+  SWEEP_INTERVAL_MS,
+} from './reports.service';
 import { InspectionRound } from 'src/inspection-rounds/entities/inspection-round.entity';
 import { Defect } from 'src/defects/entities/defect.entity';
 import { InspectionSummaryItem } from 'src/inspection-summary-items/entities/inspection-summary-item.entity';
@@ -56,6 +60,7 @@ describe('ReportsService', () => {
     findOneBy: jest.Mock;
     findOneByOrFail: jest.Mock;
     save: jest.Mock;
+    update: jest.Mock;
   };
   let defectRepo: { find: jest.Mock };
   let summaryItemRepo: { find: jest.Mock };
@@ -77,6 +82,7 @@ describe('ReportsService', () => {
       findOneBy: jest.fn(),
       findOneByOrFail: jest.fn(),
       save: jest.fn(),
+      update: jest.fn().mockResolvedValue({ affected: 1 }),
     };
     defectRepo = { find: jest.fn().mockResolvedValue([]) };
     summaryItemRepo = { find: jest.fn().mockResolvedValue([]) };
@@ -124,7 +130,7 @@ describe('ReportsService', () => {
 
   afterEach(async () => {
     // เก็บกวาด debounce timer / browser ที่ test อาจทิ้งค้าง ไม่ให้รั่วข้าม test
-    service.onModuleDestroy();
+    await service.onModuleDestroy();
     await service.beforeApplicationShutdown();
     jest.restoreAllMocks();
     jest.clearAllMocks();
@@ -915,6 +921,44 @@ describe('ReportsService', () => {
         'lastPdfUrl',
         'status',
       ]);
+    });
+  });
+
+  // The restart itself is covered end to end in test/shutdown.restart-spec.ts.
+  describe('reports that another process left unfinished', () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('are rendered even when the other process stops after this one started', async () => {
+      const regenerate = jest
+        .spyOn(service, 'regenerateIfChanged')
+        .mockResolvedValue(null);
+      service.onApplicationBootstrap();
+      await jest.advanceTimersByTimeAsync(60_000);
+      expect(regenerate).not.toHaveBeenCalled();
+
+      roundRepo.find.mockResolvedValueOnce([{ roundId: 5 }]);
+      await jest.advanceTimersByTimeAsync(RECOVERY_INTERVAL_MS);
+
+      expect(regenerate).toHaveBeenCalledTimes(1);
+      expect(regenerate).toHaveBeenCalledWith(5);
+    });
+
+    it('are not retried right away when they fail', async () => {
+      const regenerate = jest
+        .spyOn(service, 'regenerateIfChanged')
+        .mockRejectedValue(new Error('print page is down'));
+      roundRepo.find.mockResolvedValue([{ roundId: 5 }]);
+
+      service.onApplicationBootstrap();
+      await jest.advanceTimersByTimeAsync(RECOVERY_INTERVAL_MS * 2);
+
+      expect(regenerate).toHaveBeenCalledTimes(1);
     });
   });
 
