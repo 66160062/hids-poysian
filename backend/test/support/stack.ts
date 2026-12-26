@@ -17,12 +17,20 @@ import {
 const BACKEND = resolve(__dirname, '../..');
 const SERVER_ENTRY = join(BACKEND, 'dist/main.js');
 const START_TIMEOUT_MS = 60_000;
+// Render kills a process that is still running this long after SIGTERM.
+const STOP_TIMEOUT_MS = 30_000;
+// Windows cannot deliver SIGTERM to another process, so there it arrives over IPC.
+const SIGTERM_OVER_IPC = `data:text/javascript,process.on('message', () => process.emit('SIGTERM'))`;
 const LOG_LINES_ON_FAILURE = 40;
 
 export interface Stack {
   apiUrl: string;
   fakesUrl: string;
   database: TestDatabase;
+  /** Sends SIGTERM and waits for the exit, like a deploy on Render does. */
+  stopServer: () => Promise<void>;
+  /** Starts the server again on the same database and fake services. */
+  startServer: () => Promise<void>;
   stop: () => Promise<void>;
 }
 
@@ -131,10 +139,18 @@ const waitUntilUp = async (
 };
 
 const stopProcess = (server: ChildProcess): Promise<void> =>
-  new Promise((done) => {
+  new Promise((done, fail) => {
     if (server.exitCode !== null || server.signalCode !== null) return done();
-    server.once('exit', () => done());
-    server.kill();
+    const timer = setTimeout(() => {
+      server.kill('SIGKILL');
+      fail(new Error(`Backend still ran ${STOP_TIMEOUT_MS} ms after SIGTERM`));
+    }, STOP_TIMEOUT_MS);
+    server.once('exit', () => {
+      clearTimeout(timer);
+      done();
+    });
+    if (process.platform === 'win32') server.send('SIGTERM');
+    else server.kill('SIGTERM');
   });
 
 /** Runs the built backend like production does, against a new local database and fake services. */
@@ -157,27 +173,45 @@ export const startStack = async (options: StackOptions): Promise<Stack> => {
   createAdmin(env, cwd);
 
   const log: string[] = [];
-  const server = spawn(process.execPath, [SERVER_ENTRY], {
-    env,
-    cwd,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  for (const stream of [server.stdout, server.stderr]) {
-    stream.on('data', (chunk: Buffer) => {
-      log.push(chunk.toString());
-      if (process.env.E2E_SERVER_LOG) process.stdout.write(chunk);
-    });
-  }
+  let server: ChildProcess | undefined;
 
-  const stop = async () => {
-    await stopProcess(server);
-    await fakes.stop();
-  };
-  try {
+  const startServer = async () => {
+    server = spawn(
+      process.execPath,
+      ['--import', SIGTERM_OVER_IPC, SERVER_ENTRY],
+      { env, cwd, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] },
+    );
+    for (const stream of [server.stdout, server.stderr]) {
+      stream?.on('data', (chunk: Buffer) => {
+        log.push(chunk.toString());
+        if (process.env.E2E_SERVER_LOG) process.stdout.write(chunk);
+      });
+    }
     await waitUntilUp(apiUrl, server, log);
+  };
+  const stopServer = async () => {
+    if (server) await stopProcess(server);
+  };
+  const stop = async () => {
+    try {
+      await stopServer();
+    } finally {
+      await fakes.stop();
+    }
+  };
+
+  try {
+    await startServer();
   } catch (error) {
     await stop();
     throw error;
   }
-  return { apiUrl, fakesUrl: fakes.url, database, stop };
+  return {
+    apiUrl,
+    fakesUrl: fakes.url,
+    database,
+    startServer,
+    stopServer,
+    stop,
+  };
 };

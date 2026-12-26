@@ -25,6 +25,9 @@ async function bootstrap() {
   // แปล error จาก TypeORM/Postgres (หาไม่เจอ, id ผิดรูป, ข้อมูลซ้ำ, ติด FK) เป็น 4xx ที่ถูกต้องแทน 500
   app.useGlobalFilters(new TypeOrmExceptionFilter());
 
+  // SIGTERM runs the shutdown hooks, so a deploy does not cut off renders and customer emails.
+  app.enableShutdownHooks();
+
   await app.listen(process.env.PORT || 3000);
   Logger.log(
     `Release ${process.env.RENDER_GIT_COMMIT || 'local'} is running`,

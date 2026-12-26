@@ -124,7 +124,8 @@ describe('ReportsService', () => {
 
   afterEach(async () => {
     // เก็บกวาด debounce timer / browser ที่ test อาจทิ้งค้าง ไม่ให้รั่วข้าม test
-    await service.onModuleDestroy();
+    service.onModuleDestroy();
+    await service.beforeApplicationShutdown();
     jest.restoreAllMocks();
     jest.clearAllMocks();
   });

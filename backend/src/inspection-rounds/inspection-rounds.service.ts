@@ -6,6 +6,7 @@ import {
   ForbiddenException,
   NotFoundException,
   Logger,
+  OnModuleDestroy,
 } from '@nestjs/common';
 import { CreateInspectionRoundDto } from './dto/create-inspection-round.dto';
 import { UpdateInspectionRoundDto } from './dto/update-inspection-round.dto';
@@ -33,6 +34,7 @@ import { AuthService } from 'src/auth/auth.service';
 import { ContractorService } from 'src/contractor/contractor.service';
 import { StorageService } from 'src/storage/storage.service';
 import { ReportsService, ReportLocale } from 'src/reports/reports.service';
+import { waitAtMost } from 'src/common/wait-at-most';
 import { UpdateJobInfoDto } from './dto/update-job-info.dto';
 
 export interface RoundActorContext {
@@ -59,10 +61,13 @@ export interface CancelRoundPreviewResult {
 }
 
 const UNAPPROVE_ANOMALY_THRESHOLD = 3;
+// Together with the render wait in ReportsService, this stays under Render's 30 s limit.
+const SHUTDOWN_EMAIL_WAIT_MS = 15_000;
 
 @Injectable()
-export class InspectionRoundsService {
+export class InspectionRoundsService implements OnModuleDestroy {
   private readonly logger = new Logger(InspectionRoundsService.name);
+  private readonly emailsInProgress = new Map<Promise<void>, number>();
 
   constructor(
     @InjectRepository(InspectionRound)
@@ -1301,7 +1306,7 @@ export class InspectionRoundsService {
       const notification = this.buildApprovalNotification(approvedRound);
 
       // ===== ส่ง Email แจ้งลูกค้าอัตโนมัติ (fire-and-forget) =====
-      void this.sendApprovalEmailToCustomer(approvedRound, isRevised);
+      this.startApprovalEmail(approvedRound, isRevised);
 
       return {
         data: approvedRound,
@@ -1312,6 +1317,22 @@ export class InspectionRoundsService {
       throw error;
     } finally {
       await queryRunner.release();
+    }
+  }
+
+  private startApprovalEmail(round: InspectionRound, isRevised: boolean): void {
+    const email = this.sendApprovalEmailToCustomer(round, isRevised).finally(
+      () => this.emailsInProgress.delete(email),
+    );
+    this.emailsInProgress.set(email, round.roundId);
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    await waitAtMost(SHUTDOWN_EMAIL_WAIT_MS, this.emailsInProgress.keys());
+    for (const roundId of this.emailsInProgress.values()) {
+      this.logger.error(
+        `Round ${roundId}: the server stopped before the approval email was sent`,
+      );
     }
   }
 

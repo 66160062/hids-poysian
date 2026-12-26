@@ -1,4 +1,5 @@
 import {
+  BeforeApplicationShutdown,
   Injectable,
   Logger,
   OnModuleDestroy,
@@ -17,6 +18,7 @@ import {
   REPORT_THUMB_WIDTH,
   StorageService,
 } from 'src/storage/storage.service';
+import { waitAtMost } from 'src/common/wait-at-most';
 import { ActivityLogsService } from 'src/activity-logs/activity-logs.service';
 import { ActivityLogType } from 'src/activity-logs/entities/activity-log.entity';
 import { AiSummaryService } from 'src/ai-summary/ai-summary.service';
@@ -42,11 +44,15 @@ const SWEEP_RETRY_AFTER_MS = 30 * 60_000;
 const REPORT_ROOT_SELECTOR = '[data-report-ready]';
 
 const THUMB_WARM_CONCURRENCY = 4;
+// Render waits 30 s after SIGTERM. The approval emails get the first 15 s (InspectionRoundsService).
+const SHUTDOWN_RENDER_WAIT_MS = 10_000;
 
 export type ReportLocale = 'th-TH' | 'en-US';
 
 @Injectable()
-export class ReportsService implements OnModuleInit, OnModuleDestroy {
+export class ReportsService
+  implements OnModuleInit, OnModuleDestroy, BeforeApplicationShutdown
+{
   private readonly logger = new Logger(ReportsService.name);
   private readonly debounceTimers = new Map<string, NodeJS.Timeout>();
   private readonly debounceStartedAt = new Map<string, number>();
@@ -98,7 +104,7 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
     this.sweepTimer.unref();
   }
 
-  async onModuleDestroy(): Promise<void> {
+  onModuleDestroy(): void {
     if (this.sweepTimer) {
       clearInterval(this.sweepTimer);
       this.sweepTimer = null;
@@ -109,6 +115,11 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
     this.pendingAfterInFlight.clear();
     this.lastReadTriggerAt.clear();
     this.sweepFailedAt.clear();
+  }
+
+  // Runs after every onModuleDestroy, because the approval emails there still need the browser.
+  async beforeApplicationShutdown(): Promise<void> {
+    await waitAtMost(SHUTDOWN_RENDER_WAIT_MS, this.inFlight.values());
 
     const pendingBrowser = this.browserPromise;
     this.browserPromise = null;
@@ -801,7 +812,7 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
   }
 
   // reuse browser ตัวเดิมข้าม render — launch ใหม่ทุกครั้งกินเวลาหลักวินาทีและ RAM อีกก้อนโดยไม่จำเป็น
-  // ปิดเฉพาะ page ต่อ render ส่วน browser ปิดตอน onModuleDestroy
+  // ปิดเฉพาะ page ต่อ render ส่วน browser ปิดตอน beforeApplicationShutdown
   private async getBrowser(): Promise<Browser> {
     const existing = this.browserPromise;
     if (existing) {
@@ -816,6 +827,10 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
 
     const launched = puppeteer.launch({
       headless: true,
+      // Puppeteer kills Chrome on these signals by default, which breaks the renders we wait for.
+      handleSIGTERM: false,
+      handleSIGINT: false,
+      handleSIGHUP: false,
       args: [
         '--no-sandbox',
         '--disable-setuid-sandbox',
