@@ -1,4 +1,4 @@
-import { ChildProcess, spawn } from 'child_process';
+import { ChildProcess, execFileSync, spawn } from 'child_process';
 import { existsSync, mkdtempSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, resolve } from 'path';
@@ -14,7 +14,8 @@ import {
   TestDatabase,
 } from './test-database';
 
-const SERVER_ENTRY = resolve(__dirname, '../../dist/main.js');
+const BACKEND = resolve(__dirname, '../..');
+const SERVER_ENTRY = join(BACKEND, 'dist/main.js');
 const START_TIMEOUT_MS = 60_000;
 const LOG_LINES_ON_FAILURE = 40;
 
@@ -72,8 +73,24 @@ const serverEnv = (
   SMTP_PASS: 'e2e-only-pass',
   FRONTEND_URL: options.frontendUrl ?? `${fakes.url}${PRINT_STUB_PATH}`,
   LINK_BASE_URL: options.frontendUrl ?? 'http://frontend.hids.test',
+  // The release step has already run them.
+  DB_MIGRATIONS_RUN: 'false',
   DISABLE_REPORT_SWEEP: 'true',
 });
+
+/** The release step of `npm run migration:run:prod`: the built migrations, before the server starts. */
+const migrate = (env: NodeJS.ProcessEnv, cwd: string): void => {
+  execFileSync(
+    process.execPath,
+    [
+      join(BACKEND, 'node_modules/typeorm/cli.js'),
+      'migration:run',
+      '-d',
+      join(BACKEND, 'dist/database/data-source.js'),
+    ],
+    { env, cwd, stdio: ['ignore', 'ignore', 'inherit'] },
+  );
+};
 
 const isUp = (url: string): Promise<boolean> =>
   fetch(url).then(
@@ -116,11 +133,15 @@ export const startStack = async (options: StackOptions): Promise<Stack> => {
   await recreateDatabase(database);
   const fakes = await startFakeServices();
 
+  const env = serverEnv(database, fakes, options);
+  // The app reads .env from its working directory, and backend/.env can hold live credentials.
+  const cwd = mkdtempSync(join(tmpdir(), 'hids-e2e-'));
+  migrate(env, cwd);
+
   const log: string[] = [];
   const server = spawn(process.execPath, [SERVER_ENTRY], {
-    env: serverEnv(database, fakes, options),
-    // The app reads .env from its working directory, and backend/.env can hold live credentials.
-    cwd: mkdtempSync(join(tmpdir(), 'hids-e2e-')),
+    env,
+    cwd,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   for (const stream of [server.stdout, server.stderr]) {

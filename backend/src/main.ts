@@ -1,7 +1,7 @@
 import { NestFactory } from '@nestjs/core';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { AppModule } from './app.module';
-import { ValidationPipe } from '@nestjs/common';
+import { Logger, ValidationPipe } from '@nestjs/common';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { TypeOrmExceptionFilter } from './common/filters/typeorm-exception.filter';
 
@@ -26,5 +26,9 @@ async function bootstrap() {
   app.useGlobalFilters(new TypeOrmExceptionFilter());
 
   await app.listen(process.env.PORT || 3000);
+  Logger.log(
+    `Release ${process.env.RENDER_GIT_COMMIT || 'local'} is running`,
+    'Bootstrap',
+  );
 }
 void bootstrap();

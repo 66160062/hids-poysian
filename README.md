@@ -96,6 +96,18 @@ npm run eval:ai-summary       # ประเมินผล AI summary
 
 ถ้าแก้ entity ต้องเพิ่ม migration ด้วย ตั้ง `DB_SYNCHRONIZE=true` ได้เฉพาะตอนทดลองกับฐานข้อมูลในเครื่องตัวเอง ห้ามใช้กับฐานข้อมูลที่ใช้ร่วมกัน
 
+#### Build, release และ run
+
+ทั้งสามขั้นแยกกันได้ และใช้ไฟล์ที่ build ชุดเดียวกัน:
+
+```bash
+npm run build               # build: สร้าง dist/
+npm run migration:run:prod  # release: อัปเดต schema จาก dist/
+npm run start:prod          # run: ตั้ง DB_MIGRATIONS_RUN=false ถ้ารัน migration ในขั้น release แล้ว
+```
+
+ถ้าไม่มีขั้น release backend จะรัน migration ที่ค้างให้ตอนเริ่มทำงาน log ตอนเริ่มทำงานบอก commit ของ release ที่กำลังรัน
+
 ### 2) Frontend (Vue 3 + Quasar)
 
 ```bash

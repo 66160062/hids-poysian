@@ -57,6 +57,9 @@ export const ENV_RULES: Record<string, Rule> = {
   OLLAMA_MODEL: {},
 
   DISABLE_REPORT_SWEEP: { check: boolean },
+
+  // Render sets this one.
+  RENDER_GIT_COMMIT: {},
 };
 
 /** Stops the boot with one message that lists every missing or malformed variable, never its value. */
