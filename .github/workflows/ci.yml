@@ -56,6 +56,37 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  e2e:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: hids_test
+          POSTGRES_PASSWORD: hids_test
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U hids_test"
+          --health-interval 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: '**/package-lock.json'
+      - run: npm ci
+      - run: npm ci --prefix backend
+      - run: npm ci --prefix Frontend
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build:e2e
+      - run: npm run test:e2e --prefix backend
+      - run: npm run test:e2e
+
   schema:
     # Production runs with synchronize off: an entity column without a migration ships as 42703.
     if: github.event_name == 'pull_request'

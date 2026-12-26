@@ -30,18 +30,10 @@ import { User } from 'src/users/entities/user.entity';
     JwtModule.registerAsync({
       global: true,
       inject: [ConfigService],
-      useFactory: (config: ConfigService) => {
-        const secret = config.get<string>('JWT_SECRET');
-        if (!secret) {
-          throw new Error(
-            'JWT_SECRET is not set. Add it to backend/.env before starting the server.',
-          );
-        }
-        return {
-          secret,
-          signOptions: { expiresIn: '8h' },
-        };
-      },
+      useFactory: (config: ConfigService) => ({
+        secret: config.getOrThrow<string>('JWT_SECRET'),
+        signOptions: { expiresIn: '8h' },
+      }),
     }),
   ],
   controllers: [AuthController],

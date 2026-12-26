@@ -1,11 +1,13 @@
 import {
+  BeforeApplicationShutdown,
   Injectable,
   Logger,
+  OnApplicationBootstrap,
   OnModuleDestroy,
   OnModuleInit,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, Not, Repository } from 'typeorm';
+import { In, IsNull, Not, Repository } from 'typeorm';
 import { createHash } from 'crypto';
 import { JwtService } from '@nestjs/jwt';
 import puppeteer from 'puppeteer';
@@ -17,6 +19,7 @@ import {
   REPORT_THUMB_WIDTH,
   StorageService,
 } from 'src/storage/storage.service';
+import { waitAtMost } from 'src/common/wait-at-most';
 import { ActivityLogsService } from 'src/activity-logs/activity-logs.service';
 import { ActivityLogType } from 'src/activity-logs/entities/activity-log.entity';
 import { AiSummaryService } from 'src/ai-summary/ai-summary.service';
@@ -42,11 +45,24 @@ const SWEEP_RETRY_AFTER_MS = 30 * 60_000;
 const REPORT_ROOT_SELECTOR = '[data-report-ready]';
 
 const THUMB_WARM_CONCURRENCY = 4;
+// Render waits 30 s after SIGTERM. The approval emails get the first 15 s (InspectionRoundsService).
+const SHUTDOWN_RENDER_WAIT_MS = 10_000;
+// The print page calls this API, so the server must be listening before the first render.
+const RECOVERY_DELAY_MS = 5_000;
+// Render stops the old process 60 s after the new one takes the traffic, so one look at boot is too early.
+// Two looks per boot, not a poll: the database bills for egress, and the hourly sweep covers the rest.
+export const RECOVERY_RECHECK_MS = 5 * 60_000;
 
 export type ReportLocale = 'th-TH' | 'en-US';
 
 @Injectable()
-export class ReportsService implements OnModuleInit, OnModuleDestroy {
+export class ReportsService
+  implements
+    OnModuleInit,
+    OnApplicationBootstrap,
+    OnModuleDestroy,
+    BeforeApplicationShutdown
+{
   private readonly logger = new Logger(ReportsService.name);
   private readonly debounceTimers = new Map<string, NodeJS.Timeout>();
   private readonly debounceStartedAt = new Map<string, number>();
@@ -66,6 +82,7 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
   private readonly sweepFailedAt = new Map<number, number>();
   private browserPromise: Promise<Browser> | null = null;
   private sweepTimer: NodeJS.Timeout | null = null;
+  private recoveryTimers: NodeJS.Timeout[] = [];
 
   constructor(
     @InjectRepository(InspectionRound)
@@ -82,10 +99,14 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
     private readonly summaryNoteTranslator: SummaryNoteTranslator,
   ) {}
 
+  // Set on a process that must not touch reports nobody asked it for, such as a developer's backend on
+  // a shared database: it would render them through its own localhost page and replace the real ones.
+  private isBackgroundWorkDisabled(): boolean {
+    return process.env.DISABLE_REPORT_SWEEP?.trim().toLowerCase() === 'true';
+  }
+
   onModuleInit(): void {
-    if (process.env.DISABLE_REPORT_SWEEP === 'true') {
-      return;
-    }
+    if (this.isBackgroundWorkDisabled()) return;
     this.sweepTimer = setInterval(() => {
       this.sweepStaleRounds().catch((error: unknown) => {
         this.logger.error(
@@ -98,7 +119,25 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
     this.sweepTimer.unref();
   }
 
+  onApplicationBootstrap(): void {
+    if (this.isBackgroundWorkDisabled()) return;
+    const recover = () => {
+      this.renderInterruptedReports().catch((error: unknown) => {
+        this.logger.error(
+          'Could not look for reports that the last shutdown interrupted',
+          error instanceof Error ? error.stack : String(error),
+        );
+      });
+    };
+    this.recoveryTimers = [RECOVERY_DELAY_MS, RECOVERY_RECHECK_MS].map(
+      (delay) => setTimeout(recover, delay).unref(),
+    );
+  }
+
   async onModuleDestroy(): Promise<void> {
+    if (!this.isBackgroundWorkDisabled()) await this.markInterruptedReports();
+    for (const timer of this.recoveryTimers) clearTimeout(timer);
+
     if (this.sweepTimer) {
       clearInterval(this.sweepTimer);
       this.sweepTimer = null;
@@ -109,6 +148,11 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
     this.pendingAfterInFlight.clear();
     this.lastReadTriggerAt.clear();
     this.sweepFailedAt.clear();
+  }
+
+  // Runs after every onModuleDestroy, because the approval emails there still need the browser.
+  async beforeApplicationShutdown(): Promise<void> {
+    await waitAtMost(SHUTDOWN_RENDER_WAIT_MS, this.inFlight.values());
 
     const pendingBrowser = this.browserPromise;
     this.browserPromise = null;
@@ -117,6 +161,58 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
       await (await pendingBrowser).close();
     } catch {
       // ปิดไม่ได้ก็ปล่อยให้ตายไปพร้อม process ไม่มีอะไรให้กู้ต่อ
+    }
+  }
+
+  // The render queue lives in memory. Clearing the hash is how the next process learns what was in it.
+  // A render that still finishes during the shutdown writes the hash back.
+  private async markInterruptedReports(): Promise<void> {
+    const thaiSuffix = ':th-TH';
+    const roundIds = [
+      ...this.debounceTimers.keys(),
+      ...this.inFlight.keys(),
+      ...this.pendingAfterInFlight.keys(),
+    ]
+      .filter((key) => key.endsWith(thaiSuffix))
+      .map((key) => Number(key.slice(0, -thaiSuffix.length)));
+    if (roundIds.length === 0) return;
+    try {
+      await this.roundRepo.update(
+        { roundId: In(roundIds), status: Not('APPROVED') },
+        { lastPdfHash: null },
+      );
+    } catch (error) {
+      this.logger.error(
+        `Could not mark the interrupted reports of rounds ${roundIds.join(', ')}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
+  }
+
+  // Reads only marked rounds, so with nothing to recover this costs one small query.
+  // The hourly sweep covers a process that was killed before it could mark its work.
+  private async renderInterruptedReports(): Promise<void> {
+    const rounds = await this.roundRepo.find({
+      where: {
+        inspectedAt: Not(IsNull()),
+        status: Not('APPROVED'),
+        lastPdfHash: IsNull(),
+        lastPdfUrl: Not(IsNull()),
+      },
+      select: ['roundId'],
+      take: SWEEP_MAX_PER_RUN,
+    });
+    for (const { roundId } of rounds) {
+      const failedAt = this.sweepFailedAt.get(roundId);
+      if (failedAt && Date.now() - failedAt < SWEEP_RETRY_AFTER_MS) continue;
+      this.logger.log(`Round ${roundId}: resuming an interrupted report`);
+      await this.regenerateIfChanged(roundId).catch((error: unknown) => {
+        this.sweepFailedAt.set(roundId, Date.now());
+        this.logger.error(
+          `Round ${roundId}: could not resume the interrupted report`,
+          error instanceof Error ? error.stack : String(error),
+        );
+      });
     }
   }
 
@@ -461,21 +557,36 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
     );
     const url = await this.storageService.uploadPdf(pdfBuffer, 'reports');
 
-    // fetch ใหม่หลัง AI summary เพราะ generateIfChanged เซฟลง DB แยกจาก object `round` ที่ถืออยู่ —
-    // ถ้าเซฟทับด้วย `round` (ค่าเก่าตั้งแต่ต้นฟังก์ชัน) จะไปเขียนทับค่า AI summary ที่เพิ่งอัปเดตให้กลายเป็นค่าเก่า/null
-    const freshRound = await this.roundRepo.findOneByOrFail({ roundId });
-
     // เซฟ hash/url/generatedAt พร้อมกันทีเดียวหลัง render สำเร็จ — render พังเมื่อไหร่ DB ไม่ถูกแตะเลย
-    if (isEn) {
-      freshRound.lastPdfHashEn = hash;
-      freshRound.lastPdfUrlEn = url;
-      freshRound.lastPdfGeneratedAtEn = generatedAt;
-    } else {
-      freshRound.lastPdfHash = hash;
-      freshRound.lastPdfUrl = url;
-      freshRound.lastPdfGeneratedAt = generatedAt;
+    // เขียนเฉพาะ column ของ PDF จึงไม่ทับค่า AI summary ที่ generateIfChanged เพิ่งเซฟแยกไว้
+    //
+    // เงื่อนไข URL เดิมทำให้มีผู้ชนะคนเดียวเมื่อสอง instance render รอบเดียวกันพร้อมกัน (inFlight กันได้แค่ใน
+    // process เดียว) ฝ่ายแพ้ลบไฟล์ของตัวเองทิ้ง ไม่เหลือไฟล์ขยะ และไม่ไปลบไฟล์ที่อีกฝ่ายเพิ่งเซฟ
+    const { affected } = await this.roundRepo.update(
+      {
+        roundId,
+        [isEn ? 'lastPdfUrlEn' : 'lastPdfUrl']: previousUrl ?? IsNull(),
+      },
+      isEn
+        ? {
+            lastPdfHashEn: hash,
+            lastPdfUrlEn: url,
+            lastPdfGeneratedAtEn: generatedAt,
+          }
+        : {
+            lastPdfHash: hash,
+            lastPdfUrl: url,
+            lastPdfGeneratedAt: generatedAt,
+          },
+    );
+    if (!affected) {
+      this.logger.warn(
+        `รอบตรวจ ${roundId} (${locale}): instance อื่นเซฟรายงานไปก่อนแล้ว ใช้ไฟล์นั้นแทน`,
+      );
+      await this.storageService.deleteFile(url);
+      const current = await this.roundRepo.findOneBy({ roundId });
+      return (isEn ? current?.lastPdfUrlEn : current?.lastPdfUrl) ?? null;
     }
-    await this.roundRepo.save(freshRound);
 
     // ลบไฟล์ PDF เก่า
     if (previousUrl && previousUrl !== url) {
@@ -594,7 +705,7 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
 
   // เก็บตกเฉพาะ locale ไทย ซึ่งเป็นตัวที่ระบบ generate ไว้ล่วงหน้าให้เสมอ — อังกฤษ render ตอนมีคนขอ
   // เท่านั้นอยู่แล้ว (ดู getCachedReportUrl) ไม่ต้องไล่ทำให้ครบทุกรอบ
-  private async sweepStaleRounds(): Promise<void> {
+  async sweepStaleRounds(): Promise<void> {
     // เฉพาะรอบที่ตรวจเสร็จแล้วและยังไม่อนุมัติ — ก่อนตรวจเสร็จยังไม่ต้องมี PDF (ดู DefectsController)
     // ส่วนรอบที่อนุมัติแล้วห้ามแตะ ไม่งั้นจะ render ทับรายงานที่ส่งลูกค้าไปแล้ว (ดู confirmInspection)
     //
@@ -801,7 +912,7 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
   }
 
   // reuse browser ตัวเดิมข้าม render — launch ใหม่ทุกครั้งกินเวลาหลักวินาทีและ RAM อีกก้อนโดยไม่จำเป็น
-  // ปิดเฉพาะ page ต่อ render ส่วน browser ปิดตอน onModuleDestroy
+  // ปิดเฉพาะ page ต่อ render ส่วน browser ปิดตอน beforeApplicationShutdown
   private async getBrowser(): Promise<Browser> {
     const existing = this.browserPromise;
     if (existing) {
@@ -816,6 +927,10 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
 
     const launched = puppeteer.launch({
       headless: true,
+      // Puppeteer kills Chrome on these signals by default, which breaks the renders we wait for.
+      handleSIGTERM: false,
+      handleSIGINT: false,
+      handleSIGHUP: false,
       args: [
         '--no-sandbox',
         '--disable-setuid-sandbox',

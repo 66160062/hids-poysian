@@ -5,6 +5,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Logger,
 } from '@nestjs/common';
 import { InspectionRoundsService } from './inspection-rounds.service';
 import { InspectionRound } from './entities/inspection-round.entity';
@@ -489,6 +490,31 @@ describe('InspectionRoundsService', () => {
         1,
         'en-US',
       );
+    });
+
+    it('names the round in the log when the server stops before its email is sent', async () => {
+      jest.useFakeTimers();
+      const logError = jest.spyOn(Logger.prototype, 'error');
+      roundsRepo.findOneOrFail.mockResolvedValue({
+        roundId: 7,
+        roundNumber: 1,
+        status: 'SUBMITTED',
+        job: {
+          jobId: 1,
+          status: 'Pending',
+          customer: { email: 'customer@example.com' },
+        },
+        teamMembers: [],
+      });
+      mailService.sendApprovalEmail.mockReturnValue(new Promise(() => {}));
+      await service.approveReport(7);
+
+      const stopped = service.onModuleDestroy();
+      await jest.advanceTimersByTimeAsync(15_000);
+      await stopped;
+
+      expect(logError).toHaveBeenCalledWith(expect.stringContaining('Round 7'));
+      jest.useRealTimers();
     });
 
     it('skips emailing when the job has no customer email on file', async () => {

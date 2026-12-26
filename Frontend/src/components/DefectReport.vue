@@ -869,6 +869,7 @@ const addressLocation = computed(() =>
 // ค่า default เก่าในฐานข้อมูลที่ไม่เคยมีไฟล์จริงรองรับ (ข้อมูลเสียของระบบเดิม) — แทนที่ด้วยรูปจริงที่อัปโหลดเก็บไว้ใน Supabase Storage แล้ว
 const LEGACY_IMAGE_REPLACEMENTS: Record<string, string> = {
   '/defect-images/unknown.jpg':
+    import.meta.env.VITE_UNKNOWN_DEFECT_IMAGE_URL ||
     'https://pwjxgoybmcnxmnoabjye.supabase.co/storage/v1/object/public/hids-uploads/defects/unknown2.jpg',
 };
 
