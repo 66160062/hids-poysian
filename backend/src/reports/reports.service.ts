@@ -550,21 +550,36 @@ export class ReportsService
     );
     const url = await this.storageService.uploadPdf(pdfBuffer, 'reports');
 
-    // fetch ใหม่หลัง AI summary เพราะ generateIfChanged เซฟลง DB แยกจาก object `round` ที่ถืออยู่ —
-    // ถ้าเซฟทับด้วย `round` (ค่าเก่าตั้งแต่ต้นฟังก์ชัน) จะไปเขียนทับค่า AI summary ที่เพิ่งอัปเดตให้กลายเป็นค่าเก่า/null
-    const freshRound = await this.roundRepo.findOneByOrFail({ roundId });
-
     // เซฟ hash/url/generatedAt พร้อมกันทีเดียวหลัง render สำเร็จ — render พังเมื่อไหร่ DB ไม่ถูกแตะเลย
-    if (isEn) {
-      freshRound.lastPdfHashEn = hash;
-      freshRound.lastPdfUrlEn = url;
-      freshRound.lastPdfGeneratedAtEn = generatedAt;
-    } else {
-      freshRound.lastPdfHash = hash;
-      freshRound.lastPdfUrl = url;
-      freshRound.lastPdfGeneratedAt = generatedAt;
+    // เขียนเฉพาะ column ของ PDF จึงไม่ทับค่า AI summary ที่ generateIfChanged เพิ่งเซฟแยกไว้
+    //
+    // เงื่อนไข URL เดิมทำให้มีผู้ชนะคนเดียวเมื่อสอง instance render รอบเดียวกันพร้อมกัน (inFlight กันได้แค่ใน
+    // process เดียว) ฝ่ายแพ้ลบไฟล์ของตัวเองทิ้ง ไม่เหลือไฟล์ขยะ และไม่ไปลบไฟล์ที่อีกฝ่ายเพิ่งเซฟ
+    const { affected } = await this.roundRepo.update(
+      {
+        roundId,
+        [isEn ? 'lastPdfUrlEn' : 'lastPdfUrl']: previousUrl ?? IsNull(),
+      },
+      isEn
+        ? {
+            lastPdfHashEn: hash,
+            lastPdfUrlEn: url,
+            lastPdfGeneratedAtEn: generatedAt,
+          }
+        : {
+            lastPdfHash: hash,
+            lastPdfUrl: url,
+            lastPdfGeneratedAt: generatedAt,
+          },
+    );
+    if (!affected) {
+      this.logger.warn(
+        `รอบตรวจ ${roundId} (${locale}): instance อื่นเซฟรายงานไปก่อนแล้ว ใช้ไฟล์นั้นแทน`,
+      );
+      await this.storageService.deleteFile(url);
+      const current = await this.roundRepo.findOneBy({ roundId });
+      return (isEn ? current?.lastPdfUrlEn : current?.lastPdfUrl) ?? null;
     }
-    await this.roundRepo.save(freshRound);
 
     // ลบไฟล์ PDF เก่า
     if (previousUrl && previousUrl !== url) {
@@ -683,7 +698,7 @@ export class ReportsService
 
   // เก็บตกเฉพาะ locale ไทย ซึ่งเป็นตัวที่ระบบ generate ไว้ล่วงหน้าให้เสมอ — อังกฤษ render ตอนมีคนขอ
   // เท่านั้นอยู่แล้ว (ดู getCachedReportUrl) ไม่ต้องไล่ทำให้ครบทุกรอบ
-  private async sweepStaleRounds(): Promise<void> {
+  async sweepStaleRounds(): Promise<void> {
     // เฉพาะรอบที่ตรวจเสร็จแล้วและยังไม่อนุมัติ — ก่อนตรวจเสร็จยังไม่ต้องมี PDF (ดู DefectsController)
     // ส่วนรอบที่อนุมัติแล้วห้ามแตะ ไม่งั้นจะ render ทับรายงานที่ส่งลูกค้าไปแล้ว (ดู confirmInspection)
     //

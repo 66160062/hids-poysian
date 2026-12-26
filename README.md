@@ -87,6 +87,7 @@ npm run test:e2e       # e2e tests (ต้องมี Postgres จาก `docke
 npm run test:cov       # test coverage
 npm run lint           # eslint (ไม่แก้ไฟล์ ใช้ lint:fix ถ้าต้องการแก้อัตโนมัติ)
 npm run admin:create -- --email=<email> --name=<ชื่อ>   # สร้าง super admin คนแรก (ต้อง build ก่อน และส่งรหัสผ่านทาง ADMIN_PASSWORD)
+npm run reports:sweep         # สร้าง PDF ที่ล้าหลังข้อมูลครั้งละไม่เกิน 3 รอบแล้วจบ (ใช้กับ scheduler คู่กับ DISABLE_REPORT_SWEEP=true)
 npm run migrate:house-plans   # สคริปต์ migrate ข้อมูลผังบ้าน
 npm run eval:ai-summary       # ประเมินผล AI summary
 ```

@@ -1,7 +1,8 @@
-import { ChildProcess, execFileSync, spawn } from 'child_process';
+import { ChildProcess, execFile, spawn } from 'child_process';
 import { existsSync, mkdtempSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, resolve } from 'path';
+import { promisify } from 'util';
 import {
   FakeServices,
   PRINT_STUB_PATH,
@@ -31,6 +32,8 @@ export interface Stack {
   stopServer: () => Promise<void>;
   /** Starts the server again on the same database and fake services. */
   startServer: () => Promise<void>;
+  /** Runs a script of the backend with the environment of the server. */
+  run: (script: string, args?: string[]) => Promise<void>;
   stop: () => Promise<void>;
 }
 
@@ -86,37 +89,6 @@ const serverEnv = (
   DISABLE_REPORT_SWEEP: 'true',
 });
 
-/** The release step of `npm run migration:run:prod`: the built migrations, before the server starts. */
-const migrate = (env: NodeJS.ProcessEnv, cwd: string): void => {
-  execFileSync(
-    process.execPath,
-    [
-      join(BACKEND, 'node_modules/typeorm/cli.js'),
-      'migration:run',
-      '-d',
-      join(BACKEND, 'dist/database/data-source.js'),
-    ],
-    { env, cwd, stdio: ['ignore', 'ignore', 'inherit'] },
-  );
-};
-
-/** `npm run admin:create`: the API has no public sign-up, so the first account comes from here. */
-const createAdmin = (env: NodeJS.ProcessEnv, cwd: string): void => {
-  execFileSync(
-    process.execPath,
-    [
-      join(BACKEND, 'dist/cli/create-admin.js'),
-      `--email=${SUPER_ADMIN.email}`,
-      '--name=Super Admin',
-    ],
-    {
-      env: { ...env, ADMIN_PASSWORD: SUPER_ADMIN.password },
-      cwd,
-      stdio: ['ignore', 'ignore', 'inherit'],
-    },
-  );
-};
-
 const isUp = (url: string): Promise<boolean> =>
   fetch(url).then(
     (response) => response.ok,
@@ -169,8 +141,30 @@ export const startStack = async (options: StackOptions): Promise<Stack> => {
   const env = serverEnv(database, fakes, options);
   // The app reads .env from its working directory, and backend/.env can hold live credentials.
   const cwd = mkdtempSync(join(tmpdir(), 'hids-e2e-'));
-  migrate(env, cwd);
-  createAdmin(env, cwd);
+  // Asynchronous, because the fake services answer from this process.
+  const run = async (
+    script: string,
+    args: string[] = [],
+    extraEnv: NodeJS.ProcessEnv = {},
+  ) => {
+    await promisify(execFile)(
+      process.execPath,
+      [join(BACKEND, script), ...args],
+      { env: { ...env, ...extraEnv }, cwd },
+    );
+  };
+  // The release step, `npm run migration:run:prod`.
+  await run('node_modules/typeorm/cli.js', [
+    'migration:run',
+    '-d',
+    join(BACKEND, 'dist/database/data-source.js'),
+  ]);
+  // `npm run admin:create`. The API has no public sign-up.
+  await run(
+    'dist/cli/create-admin.js',
+    [`--email=${SUPER_ADMIN.email}`, '--name=Super Admin'],
+    { ADMIN_PASSWORD: SUPER_ADMIN.password },
+  );
 
   const log: string[] = [];
   let server: ChildProcess | undefined;
@@ -212,6 +206,7 @@ export const startStack = async (options: StackOptions): Promise<Stack> => {
     database,
     startServer,
     stopServer,
+    run,
     stop,
   };
 };

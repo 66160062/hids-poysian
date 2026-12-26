@@ -18,8 +18,8 @@ import {
 import { Stack, startStack } from './support/stack';
 import { withConnection } from './support/test-database';
 
-// These tests stop the server, so they cannot share the one from the global setup.
-describe('stopping the server', () => {
+// These tests stop the server or run a second process, so they cannot share the one from the global setup.
+describe('restarts and parallel processes', () => {
   let stack: Stack;
   let admin: Account;
   let job: Job;
@@ -35,6 +35,14 @@ describe('stopping the server', () => {
       );
       return row.last_pdf_url;
     });
+
+  const storedReportFiles = async (): Promise<unknown[]> => {
+    const response = await fetch(
+      `${stack.fakesUrl}/storage/v1/object/list/hids-uploads`,
+      { method: 'POST', body: JSON.stringify({ prefix: 'reports' }) },
+    );
+    return (await response.json()) as unknown[];
+  };
 
   beforeAll(async () => {
     stack = await startStack({ database: 'hids_e2e_restart', port: 3100 });
@@ -84,5 +92,34 @@ describe('stopping the server', () => {
       async () => (await storedReportUrl()) !== before,
       'the report that the restart interrupted',
     );
+  });
+
+  it('keeps one report when two sweep commands render the same round', async () => {
+    await must(
+      call(
+        'patch',
+        `/inspection-rounds/${round.roundId}/confirm-inspection`,
+        inspector.token,
+      ),
+    );
+    const before = await eventually(storedReportUrl, 'the first report');
+    await withConnection(stack.database, (db) =>
+      db.query(
+        `UPDATE inspection_round SET last_pdf_hash = 'old' WHERE round_id = $1`,
+        [round.roundId],
+      ),
+    );
+
+    const filesBefore = await storedReportFiles();
+
+    await Promise.all([
+      stack.run('dist/cli/sweep-reports.js'),
+      stack.run('dist/cli/sweep-reports.js'),
+    ]);
+
+    const after = await storedReportUrl();
+    expect(after).not.toBe(before);
+    expect((await fetch(after as string)).status).toBe(200);
+    expect(await storedReportFiles()).toHaveLength(filesBefore.length);
   });
 });
