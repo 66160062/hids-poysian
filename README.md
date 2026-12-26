@@ -55,8 +55,8 @@ hids-poysian/
 
 ### สิ่งที่ต้องมีก่อน
 
-- Node.js (แนะนำ v20 ขึ้นไป)
-- PostgreSQL (ฐานข้อมูลหลัก)
+- Node.js เวอร์ชันตามไฟล์ `.nvmrc`
+- PostgreSQL (ฐานข้อมูลหลัก) — ถ้ามี Docker ใช้ `docker compose up -d` ที่ root ได้เลย (ดู `compose.yaml`)
 - บัญชี Supabase (สำหรับ Storage เก็บรูปภาพ)
 - SMTP server (สำหรับส่งอีเมล เช่น แจ้งเตือน/รีเซ็ตรหัสผ่าน)
 - API key ของ Groq และ/หรือ Gemini (ถ้าต้องการใช้ฟีเจอร์ AI summary)
@@ -105,12 +105,18 @@ API จะรันที่ `http://localhost:3000` และมี Swagger doc
 
 ```bash
 npm run test           # unit tests
-npm run test:e2e       # e2e tests
+npm run test:e2e       # e2e tests (ต้องมี Postgres จาก `docker compose up -d` ที่ root)
 npm run test:cov       # test coverage
-npm run lint           # eslint --fix
+npm run lint           # eslint (ไม่แก้ไฟล์ ใช้ lint:fix ถ้าต้องการแก้อัตโนมัติ)
 npm run migrate:house-plans   # สคริปต์ migrate ข้อมูลผังบ้าน
 npm run eval:ai-summary       # ประเมินผล AI summary
 ```
+
+#### Schema ของฐานข้อมูล
+
+ทุก environment สร้าง schema จาก migration ชุดเดียวกันใน `backend/src/database/migrations/` และ backend รัน migration ที่ค้างให้ตอนเริ่มทำงาน ฐานข้อมูลเปล่าจึงใช้ได้ทันที
+
+ถ้าแก้ entity ต้องเพิ่ม migration ด้วย ตั้ง `DB_SYNCHRONIZE=true` ได้เฉพาะตอนทดลองกับฐานข้อมูลในเครื่องตัวเอง ห้ามใช้กับฐานข้อมูลที่ใช้ร่วมกัน
 
 ### 2) Frontend (Vue 3 + Quasar)
 
@@ -138,6 +144,17 @@ npm run dev          # หรือ quasar dev
 npm run build     # build สำหรับ production (quasar build)
 npm run lint      # ตรวจสอบโค้ดด้วย eslint
 npm run format    # จัดรูปแบบโค้ดด้วย prettier
+```
+
+## ทดสอบผ่านเบราว์เซอร์
+
+ชุดทดสอบนี้เปิดแอปจริงใน Chromium คู่กับ backend ที่ build แล้ว Supabase Storage และ SMTP เป็นตัวจำลอง จึงไม่แตะระบบจริง รันจาก root:
+
+```bash
+docker compose up -d              # Postgres สำหรับทดสอบ (port 55432)
+npx playwright install chromium   # ครั้งแรกครั้งเดียว
+npm run build:e2e
+npm run test:e2e
 ```
 
 ## License

@@ -7,6 +7,9 @@
   "maxWorkers": 2,
   "globalSetup": "./global-setup.ts",
   "globalTeardown": "./global-teardown.ts",
+  "moduleNameMapper": {
+    "^src/(.*)$": "<rootDir>/../src/$1"
+  },
   "transform": {
     "^.+\\.(t|j)s$": "ts-jest"
   }

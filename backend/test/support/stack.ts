@@ -63,7 +63,6 @@ const serverEnv = (
   DB_USERNAME: database.username,
   DB_PASSWORD: database.password,
   DB_DATABASE: database.database,
-  DB_SYNCHRONIZE: 'true',
   JWT_SECRET: 'e2e-only-secret',
   SUPABASE_URL: fakes.url,
   SUPABASE_SERVICE_ROLE_KEY: 'e2e-only-key',
