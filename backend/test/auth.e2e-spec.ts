@@ -51,6 +51,31 @@ describe('login and roles', () => {
     await call('get', '/inspection-jobs', 'not.a.token').expect(401);
   });
 
+  it('renews a staff session with a token that works', async () => {
+    const renewed = await must<{ access_token: string; user: { id: number } }>(
+      call('post', '/auth/renew', admin.token),
+    );
+
+    expect(renewed.user.id).toBe(admin.id);
+    await call('get', '/customers', renewed.access_token).expect(200);
+  });
+
+  it('refuses to renew a deleted account, a customer link, or no session', async () => {
+    const leaver = await createAccount(superAdmin, 'inspector');
+    await call('delete', `/users/${leaver.id}`, superAdmin).expect(200);
+    const job = await createJob(admin.token);
+    const { code } = await must<{ code: string }>(
+      call('post', `/auth/share-code/${job.jobId}`, admin.token).send({}),
+    );
+    const { token: link } = await must<{ token: string }>(
+      call('get', `/auth/share/${code}`),
+    );
+
+    await call('post', '/auth/renew', leaver.token).expect(401);
+    await call('post', '/auth/renew', link).expect(403);
+    await call('post', '/auth/renew').expect(401);
+  });
+
   it('keeps admin work away from inspectors', async () => {
     await call('get', '/customers', inspector.token).expect(403);
     await call('post', '/users', inspector.token)

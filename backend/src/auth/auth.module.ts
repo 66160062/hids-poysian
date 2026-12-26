@@ -1,5 +1,5 @@
 import { Global, Module } from '@nestjs/common';
-import { AuthService } from './auth.service';
+import { AuthService, STAFF_TOKEN_SECONDS } from './auth.service';
 import { AuthController } from './auth.controller';
 import { UsersModule } from 'src/users/users.module';
 import { JwtModule } from '@nestjs/jwt';
@@ -32,7 +32,7 @@ import { User } from 'src/users/entities/user.entity';
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
         secret: config.getOrThrow<string>('JWT_SECRET'),
-        signOptions: { expiresIn: '8h' },
+        signOptions: { expiresIn: STAFF_TOKEN_SECONDS },
       }),
     }),
   ],

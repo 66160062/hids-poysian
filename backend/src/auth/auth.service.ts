@@ -19,6 +19,21 @@ import { User } from 'src/users/entities/user.entity';
 import * as bcrypt from 'bcrypt';
 import { randomBytes } from 'crypto';
 
+export const STAFF_TOKEN_SECONDS = 8 * 60 * 60;
+// ต่ออายุได้เรื่อยๆ ระหว่างใช้งาน แต่ต้องใส่รหัสผ่านใหม่เมื่อครบกำหนดนี้ — กัน token ที่หลุดไปถูกต่ออายุได้ตลอดกาล
+export const STAFF_SESSION_MAX_SECONDS = 30 * 24 * 60 * 60;
+
+export interface StaffTokenPayload {
+  sub: number;
+  email: string;
+  role: string;
+  branchId: number | null;
+  // เวลาที่ใส่รหัสผ่านครั้งล่าสุด (วินาที) — token ที่ออกก่อนมีระบบต่ออายุไม่มีค่านี้ ใช้ iat แทน
+  authAt?: number;
+  iat: number;
+  exp: number;
+}
+
 const CUSTOMER_LINK_EXPIRES_IN_SECONDS = 365 * 24 * 60 * 60;
 export const CONTRACTOR_REQUIRED_FOR_LINK_MESSAGE =
   'ต้องระบุข้อมูลผู้รับเหมาของงานนี้ก่อน จึงจะสร้างหรือส่งลิงก์ผู้รับเหมาได้';
@@ -67,14 +82,41 @@ export class AuthService {
 
   async login(email: string, password: string) {
     const user = await this.validateUser(email, password);
+    return this.issueStaffSession(user, Math.floor(Date.now() / 1000));
+  }
+
+  // อ่านผู้ใช้จากฐานข้อมูลใหม่ทุกครั้ง — บัญชีที่ถูกลบต่ออายุไม่ได้ และสิทธิ์/สาขาที่เปลี่ยนไปมีผลทันทีที่ต่ออายุ
+  async renewStaffSession(session: StaffTokenPayload) {
+    // กัน where: { id: undefined } ซึ่ง TypeORM จะคืนผู้ใช้คนแรกในตาราง
+    if (!Number.isInteger(session.sub)) {
+      throw new UnauthorizedException('Token invalid or expired');
+    }
+    const user = await this.authUsersRepo.findOne({
+      where: { id: session.sub },
+    });
+    if (!user) {
+      throw new UnauthorizedException('Token invalid or expired');
+    }
+    return this.issueStaffSession(user, session.authAt ?? session.iat);
+  }
+
+  private async issueStaffSession(user: User, authAt: number) {
+    const now = Math.floor(Date.now() / 1000);
+    const remaining = authAt + STAFF_SESSION_MAX_SECONDS - now;
+    if (remaining <= 0) {
+      throw new UnauthorizedException('Token invalid or expired');
+    }
     const payload = {
       sub: user.id,
       email: user.email,
       role: user.role,
       branchId: user.branchId ?? null,
+      authAt,
     };
     return {
-      access_token: await this.jwtService.signAsync(payload),
+      access_token: await this.jwtService.signAsync(payload, {
+        expiresIn: Math.min(STAFF_TOKEN_SECONDS, remaining),
+      }),
       user: {
         id: user.id,
         email: user.email,
