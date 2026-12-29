@@ -82,5 +82,7 @@ export default {
   report: {
     filter: 'ตัวกรอง',
     notePlaceholder: 'หมายเหตุ...',
+    emptyTitle: 'ยังไม่มีข้อมูลสรุปรายงาน',
+    emptyDescription: 'รายงานสรุปผลการตรวจจะแสดงที่นี่เมื่อทีมตรวจบันทึกข้อมูลเรียบร้อยแล้ว',
   },
 };

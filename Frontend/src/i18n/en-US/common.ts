@@ -42,4 +42,13 @@ export default {
     room: 'Room not specified',
     roomType: 'Type not specified',
   },
+  back: 'Back',
+  severity: {
+    HIGH: 'High',
+    MEDIUM: 'Medium',
+    LOW: 'Low',
+    CRITICAL: 'Critical',
+    MAJOR: 'Major',
+    MINOR: 'Minor',
+  },
 };

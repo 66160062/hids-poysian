@@ -1,5 +1,12 @@
 // app global css in SCSS form
 
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+}
+
 // Always reserve space for the vertical scrollbar so pages that toggle
 // between scrollable/non-scrollable content (e.g. switching calendar views)
 // don't shift width when the scrollbar appears/disappears.
@@ -8,12 +15,78 @@ html {
   scrollbar-gutter: stable;
 }
 
+body {
+  overflow-x: clip;
+}
+
 // Quasar's scroll lock ($q.loading, dialogs) puts `overflow-y: scroll` on <body>
 // whenever the page is taller than the viewport, which reserves a second
 // scrollbar gutter on top of the one <html> already reserves above — centered
 // layouts jump sideways by half a scrollbar width each time it toggles.
 body.q-body--force-scrollbar-y {
   overflow-y: visible;
+}
+
+// Safe-area insets for iOS Dynamic Island / Notch & Home Indicator
+.q-header {
+  padding-top: var(--safe-top);
+  padding-left: var(--safe-left);
+  padding-right: var(--safe-right);
+}
+
+.q-footer {
+  padding-bottom: var(--safe-bottom);
+  padding-left: var(--safe-left);
+  padding-right: var(--safe-right);
+}
+
+// Fixed bottom action bars outside <q-footer>
+.fixed-bottom {
+  padding-bottom: calc(16px + var(--safe-bottom)) !important;
+}
+
+// Semantic <h1> inside Quasar toolbars without altering visual typography
+.toolbar-heading {
+  margin: 0;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+  letter-spacing: inherit;
+}
+
+// Prevent iOS Safari auto-zoom on focused form controls (<16px triggers zoom)
+@media (max-width: 767.98px) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  textarea,
+  select,
+  .q-field__native,
+  .q-field__input {
+    font-size: max(16px, 1rem) !important;
+  }
+}
+
+// WCAG 2.2 AA minimum target size floor (24x24px) & accessible keyboard focus
+.q-btn,
+.q-chip--clickable {
+  min-height: 28px;
+  min-width: 28px;
+}
+
+:focus-visible {
+  outline: 2px solid var(--q-primary, #1976d2);
+  outline-offset: 2px;
+}
+
+// Respect user reduced-motion preference globally
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 // Disable Quasar's default click-ripple effect everywhere except the bottom footer nav

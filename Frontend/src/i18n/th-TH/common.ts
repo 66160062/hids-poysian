@@ -41,4 +41,13 @@ export default {
     room: 'ไม่ระบุห้อง',
     roomType: 'ไม่ระบุประเภท',
   },
+  back: 'ย้อนกลับ',
+  severity: {
+    HIGH: 'สูง',
+    MEDIUM: 'ปานกลาง',
+    LOW: 'ต่ำ',
+    CRITICAL: 'วิกฤต',
+    MAJOR: 'ตำหนิร้ายแรง',
+    MINOR: 'ตำหนิเล็กน้อย',
+  },
 };
