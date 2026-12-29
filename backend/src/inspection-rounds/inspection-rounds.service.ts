@@ -1,5 +1,11 @@
 import { assertScheduledDateAllowed } from './round-date.util';
 import {
+  buildApprovalNotification,
+  formatEnglishDate,
+  formatThaiDate,
+  isConstructionJob,
+} from './helpers/round-format.helper';
+import {
   Injectable,
   BadRequestException,
   ConflictException,
@@ -88,11 +94,7 @@ export class InspectionRoundsService {
   ) {}
 
   private isConstructionJob(job?: InspectionJob | null): boolean {
-    return (
-      job?.inspectionType === 'CONSTRUCTION_INSPECTION' ||
-      job?.inspectionType === 'Construction' ||
-      job?.inspectionType === 'ตรวจก่อสร้าง'
-    );
+    return isConstructionJob(job);
   }
 
   // defect ที่ยังไม่ผ่านการตรวจ (รอซ่อม/ซ่อมแล้วแต่ยังไม่ verify/ถูกตีกลับ) ในรอบนี้
@@ -103,19 +105,11 @@ export class InspectionRoundsService {
   }
 
   private formatThaiDate(date: Date): string {
-    return date.toLocaleDateString('th-TH', {
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric',
-    });
+    return formatThaiDate(date);
   }
 
   private formatEnglishDate(date: Date): string {
-    return date.toLocaleDateString('en-US', {
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric',
-    });
+    return formatEnglishDate(date);
   }
 
   async create(
@@ -1370,18 +1364,6 @@ export class InspectionRoundsService {
   }
 
   private buildApprovalNotification(round: InspectionRound) {
-    const primaryInspectorId = round.teamMembers?.[0]?.inspector?.id ?? null;
-    return {
-      type: 'REPORT_APPROVED',
-      recipientUserId: primaryInspectorId,
-      title: 'Report approved',
-      message: `Inspection report #${round.roundId} has been approved.`,
-      payload: {
-        roundId: round.roundId,
-        jobId: round.job?.jobId ?? null,
-        status: round.status,
-        approvedAt: round.approvedAt,
-      },
-    };
+    return buildApprovalNotification(round);
   }
 }

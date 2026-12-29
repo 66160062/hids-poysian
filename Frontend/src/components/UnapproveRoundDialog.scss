@@ -1,0 +1,78 @@
+.unapprove-dialog {
+  width: 100%;
+  max-width: 480px;
+  border-radius: 20px;
+  border: 1px solid #e5e7eb;
+  background: #ffffff;
+  overflow: hidden;
+}
+
+.unapprove-dialog__header {
+  padding: 20px 22px 12px;
+  border-bottom: 1px solid #f3f4f6;
+}
+
+.unapprove-dialog__icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: #fef3c7;
+  color: #d97706;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.unapprove-dialog__title {
+  font-size: 16px;
+  font-weight: 700;
+  color: #111827;
+}
+
+.unapprove-dialog__subtitle {
+  font-size: 12px;
+  color: #6b7280;
+  margin-top: 2px;
+}
+
+.unapprove-dialog__body {
+  padding: 16px 22px 12px;
+  max-height: 70vh;
+  overflow-y: auto;
+}
+
+.unapprove-dialog__banner {
+  border-radius: 10px;
+}
+
+.unapprove-dialog__preset {
+  font-size: 11px;
+}
+
+.unapprove-dialog__option {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f9fafb;
+  border: 1px solid #e5e7eb;
+}
+
+.unapprove-dialog__actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  padding: 12px 22px 20px;
+}
+
+.unapprove-dialog__btn {
+  height: 44px;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.unapprove-dialog__btn--cancel {
+  color: #374151;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+}

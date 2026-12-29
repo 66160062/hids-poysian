@@ -268,4 +268,67 @@ describe('StorageService', () => {
       ).resolves.toBeUndefined();
     });
   });
+
+  describe('local driver mode (STORAGE_DRIVER=local)', () => {
+    const origDriver = process.env.STORAGE_DRIVER;
+    const origLocalUrl = process.env.LOCAL_PUBLIC_URL;
+
+    beforeEach(() => {
+      process.env.STORAGE_DRIVER = 'local';
+      process.env.LOCAL_PUBLIC_URL = 'http://localhost:3000';
+    });
+
+    afterEach(() => {
+      if (origDriver === undefined) delete process.env.STORAGE_DRIVER;
+      else process.env.STORAGE_DRIVER = origDriver;
+      if (origLocalUrl === undefined) delete process.env.LOCAL_PUBLIC_URL;
+      else process.env.LOCAL_PUBLIC_URL = origLocalUrl;
+    });
+
+    it('accepts local /uploads/ URLs in isOwnPublicUrl and rejects external hosts', () => {
+      expect(
+        StorageService.isOwnPublicUrl(
+          'http://localhost:3000/uploads/defects/a.webp',
+        ),
+      ).toBe(true);
+      expect(
+        StorageService.isOwnPublicUrl(
+          'https://evil.com/uploads/defects/a.webp',
+        ),
+      ).toBe(false);
+    });
+
+    it('writes, thumbnails, and deletes files on local disk without touching Supabase', async () => {
+      (createClient as jest.Mock).mockClear();
+      const localService = new StorageService();
+      expect(createClient).not.toHaveBeenCalled();
+
+      (sharp as unknown as jest.Mock).mockReturnValue({
+        metadata: jest.fn().mockResolvedValue({
+          width: 800,
+          height: 600,
+          format: 'webp',
+        }),
+        rotate: jest.fn().mockReturnThis(),
+        resize: jest.fn().mockReturnThis(),
+        webp: jest.fn().mockReturnThis(),
+        toBuffer: jest.fn().mockResolvedValue(Buffer.from('local-thumb')),
+      });
+
+      const uploadedUrl = await localService.uploadImage(
+        Buffer.from('local-img'),
+        'test-local-spec',
+      );
+      expect(uploadedUrl).toMatch(
+        /^http:\/\/localhost:3000\/uploads\/test-local-spec\/test-uuid\.webp$/,
+      );
+
+      const thumbUrl = await localService.ensureThumbnail(uploadedUrl, 400);
+      expect(thumbUrl).toMatch(
+        /^http:\/\/localhost:3000\/uploads\/thumbs\/[0-9a-f]{40}\.webp$/,
+      );
+
+      await localService.deleteFile(uploadedUrl);
+    });
+  });
 });

@@ -19,10 +19,21 @@ export class MailService implements OnModuleInit {
   private readonly logger = new Logger(MailService.name);
   private transporter!: Transporter;
   private senderEmail!: string;
+  private dryRun = false;
 
   constructor(private readonly configService: ConfigService) {}
 
   onModuleInit() {
+    this.dryRun =
+      this.configService.get<string>('MAIL_DRY_RUN')?.toLowerCase() === 'true';
+
+    if (this.dryRun) {
+      this.logger.log(
+        'MAIL_DRY_RUN=true — emails will be logged to console instead of sent via SMTP',
+      );
+      return;
+    }
+
     const host = this.configService.get<string>('SMTP_HOST');
     const port = this.configService.get<number>('SMTP_PORT');
     const user = this.configService.get<string>('SMTP_USER');
@@ -52,6 +63,13 @@ export class MailService implements OnModuleInit {
    * ถ้าเกิด error จะแค่ log ไว้ ไม่ throw ออกไป
    */
   async sendApprovalEmail(payload: ApprovalEmailPayload): Promise<void> {
+    if (this.dryRun) {
+      this.logger.log(
+        `[MAIL_DRY_RUN] Skip sending email to ${payload.customerEmail} (project "${payload.projectName}", round ${payload.roundNumber}, pdf ${payload.pdfBuffer.byteLength} bytes)`,
+      );
+      return;
+    }
+
     if (!this.transporter) {
       this.logger.warn('Mail transporter not configured — skipping email send');
       return;

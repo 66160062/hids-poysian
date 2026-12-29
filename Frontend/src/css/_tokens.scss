@@ -1,0 +1,46 @@
+// Shared Design Tokens for HIDS Frontend
+// Import in component/page sidecar .scss files via: @use 'src/css/tokens' as *;
+// Note: Prefixed with $hids- where needed to avoid colliding with Quasar's built-in Sass maps ($space-*, etc.)
+
+// Brand & Semantic Colors
+$hids-primary: #1976d2;
+$hids-secondary: #26a69a;
+$hids-positive: #21ba45;
+$hids-negative: #c10015;
+$hids-warning: #f2c037;
+$hids-info: #31ccec;
+
+// Neutral Surfaces & Text
+$hids-bg-page: #f5f7fa;
+$hids-bg-surface: #ffffff;
+$hids-bg-subtle: #f8fafc;
+$hids-border: #e2e8f0;
+$hids-border-light: #f1f5f9;
+$hids-text-primary: #0f172a;
+$hids-text-secondary: #475569;
+$hids-text-muted: #94a3b8;
+
+// Spacing Scale
+$hids-space-xs: 4px;
+$hids-space-sm: 8px;
+$hids-space-md: 12px;
+$hids-space-lg: 16px;
+$hids-space-xl: 24px;
+$hids-space-2xl: 32px;
+
+// Border Radii
+$hids-radius-sm: 6px;
+$hids-radius-md: 10px;
+$hids-radius-lg: 14px;
+$hids-radius-xl: 18px;
+$hids-radius-pill: 9999px;
+
+// Shadows
+$hids-shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.05);
+$hids-shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.06);
+$hids-shadow-md: 0 4px 16px rgba(15, 23, 42, 0.08);
+
+// Breakpoints
+$hids-bp-sm: 600px;
+$hids-bp-md: 1024px;
+$hids-bp-lg: 1440px;

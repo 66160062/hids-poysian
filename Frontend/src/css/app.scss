@@ -1,4 +1,6 @@
 // app global css in SCSS form
+@use './tokens';
+@use './shared';
 
 // Always reserve space for the vertical scrollbar so pages that toggle
 // between scrollable/non-scrollable content (e.g. switching calendar views)

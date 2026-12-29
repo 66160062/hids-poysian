@@ -6,8 +6,8 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Not, Repository } from 'typeorm';
-import { createHash } from 'crypto';
 import { JwtService } from '@nestjs/jwt';
+import { computeReportHashesFromData } from './helpers/report-hash.helper';
 import puppeteer from 'puppeteer';
 import type { Browser } from 'puppeteer';
 import { InspectionRound } from 'src/inspection-rounds/entities/inspection-round.entity';
@@ -738,73 +738,7 @@ export class ReportsService implements OnModuleInit, OnModuleDestroy {
       }),
     ]);
 
-    const defectPart = defects
-      .map((d) => `${d.defectId}:${d.updatedAt.getTime()}`)
-      .join('|');
-
-    // JSON.stringify กันเคส detailValue ที่เป็นข้อความอิสระมีตัวคั่นปนมาแล้วทำให้ได้ hash ซ้ำกับชุดอื่น
-    const summaryPart = JSON.stringify(
-      summaryItems.map((item) => [
-        item.itemId,
-        item.template?.templateId ?? null,
-        item.template?.category ?? '',
-        item.template?.label ?? '',
-        item.option?.optionId ?? null,
-        item.option?.group ?? item.customGroup ?? '',
-        item.option?.value ?? item.customValue ?? '',
-        item.detailValue ?? '',
-        item.photoUrl ?? '',
-      ]),
-    );
-
-    // ข้อมูลสาขาแสดงทั้งโลโก้และ footer — แก้ข้อมูลติดต่อแล้วต้องสร้าง PDF ใหม่ด้วย
-    const branch = round?.job?.branch;
-    const branchPart = JSON.stringify(
-      round?.job
-        ? [
-            round.job.branchId ?? null,
-            branch?.branchName ?? null,
-            branch?.phoneNumber ?? null,
-            branch?.mailAddress ?? null,
-            branch?.facebook ?? null,
-            branch?.line ?? null,
-            branch?.logoUrl ?? null,
-          ]
-        : null,
-    );
-
-    // ผู้ประสานงานในรายงานคือผู้รับเหมาของงาน — แก้แล้วต้องสร้าง PDF ใหม่
-    const contractor = round?.job?.contractor;
-    const contractorPart = JSON.stringify(
-      round?.job
-        ? [
-            contractor?.fullName ?? null,
-            contractor?.companyName ?? null,
-            contractor?.phoneNumber ?? null,
-          ]
-        : null,
-    );
-
-    const base = createHash('sha256')
-      .update(`${defectPart}##${summaryPart}##${branchPart}##${contractorPart}`)
-      .digest('hex');
-
-    // คำแปลถูกเขียนโดยไม่เลื่อน updatedAt จึงต้องนับเข้า hash ของ PDF อังกฤษเอง
-    const translationPart = JSON.stringify([
-      defects.map((d) => [d.descriptionEn ?? '', d.contractorNoteEn ?? '']),
-      summaryItems.map((item) => [
-        item.template?.categoryEn ?? '',
-        item.template?.labelEn ?? '',
-        item.option?.groupEn ?? item.customGroupEn ?? '',
-        item.option?.valueEn ?? item.customValueEn ?? '',
-        item.detailValueEn ?? '',
-      ]),
-    ]);
-    const en = createHash('sha256')
-      .update(`${base}##${translationPart}`)
-      .digest('hex');
-
-    return { base, en };
+    return computeReportHashesFromData(defects, summaryItems, round);
   }
 
   // reuse browser ตัวเดิมข้าม render — launch ใหม่ทุกครั้งกินเวลาหลักวินาทีและ RAM อีกก้อนโดยไม่จำเป็น
