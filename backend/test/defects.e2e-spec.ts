@@ -68,6 +68,13 @@ describe('defects', () => {
     ]);
   });
 
+  it('answers 413 to a photo over 15 MB instead of holding it in memory', async () => {
+    await call('post', '/teams', admin.token)
+      .field('team_name', 'ทีมไฟล์ใหญ่')
+      .attach('logo_url', Buffer.alloc(16 * 1024 * 1024), 'big.png')
+      .expect(413);
+  });
+
   it('rejects a defect without a room, and a second one at the same spot', async () => {
     await call('post', '/defects', inspector.token)
       .field('roundId', round.roundId)

@@ -13,7 +13,7 @@ import {
 } from '@nestjs/common';
 import { ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { memoryStorage } from 'multer';
+import { IMAGE_UPLOAD_OPTIONS } from 'src/common/uploads/image-upload.options';
 import { HousePlansService } from './house-plans.service';
 import { CreateHousePlanDto } from './dto/create-house-plan.dto';
 import { UpdateHousePlanDto } from './dto/update-house-plan.dto';
@@ -43,7 +43,7 @@ export class HousePlansController {
   @UseGuards(AuthGuard)
   @ApiOperation({ summary: 'อัปโหลดรูปแปลนเพิ่มในงานตรวจ' })
   @ApiConsumes('multipart/form-data')
-  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage() }))
+  @UseInterceptors(FileInterceptor('file', IMAGE_UPLOAD_OPTIONS))
   create(
     @Param('jobId', ParseIntPipe) jobId: number,
     @UploadedFile() file: Express.Multer.File,
@@ -56,7 +56,7 @@ export class HousePlansController {
   @UseGuards(AuthGuard)
   @ApiOperation({ summary: 'อัปโหลดรูปแปลนเพิ่มในงานตรวจ (alias)' })
   @ApiConsumes('multipart/form-data')
-  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage() }))
+  @UseInterceptors(FileInterceptor('file', IMAGE_UPLOAD_OPTIONS))
   createAlias(
     @Param('jobId', ParseIntPipe) jobId: number,
     @UploadedFile() file: Express.Multer.File,

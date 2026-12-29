@@ -16,7 +16,7 @@ import { RepairRecordsService } from './repair-records.service';
 import { CreateRepairRecordDto } from './dto/create-repair-record.dto';
 import { UpdateRepairRecordDto } from './dto/update-repair-record.dto';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { memoryStorage } from 'multer';
+import { IMAGE_UPLOAD_OPTIONS } from 'src/common/uploads/image-upload.options';
 import {
   ApiConsumes,
   ApiOperation,
@@ -38,7 +38,7 @@ export class RepairRecordsController {
   @Post()
   @ApiOperation({ summary: 'บันทึกการซ่อมใหม่' })
   @ApiConsumes('multipart/form-data')
-  @UseInterceptors(FileInterceptor('image', { storage: memoryStorage() }))
+  @UseInterceptors(FileInterceptor('image', IMAGE_UPLOAD_OPTIONS))
   async create(
     @UploadedFile() file: Express.Multer.File,
     @Body() createRepairRecordDto: CreateRepairRecordDto,
@@ -68,7 +68,7 @@ export class RepairRecordsController {
   @Patch(':id')
   @ApiOperation({ summary: 'อัปเดตบันทึกการซ่อม' })
   @ApiConsumes('multipart/form-data')
-  @UseInterceptors(FileInterceptor('image', { storage: memoryStorage() }))
+  @UseInterceptors(FileInterceptor('image', IMAGE_UPLOAD_OPTIONS))
   async update(
     @Param('id') id: string,
     @UploadedFile() file: Express.Multer.File,

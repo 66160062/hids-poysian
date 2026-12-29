@@ -81,6 +81,7 @@ export class ReportsService
   // roundId -> เวลาที่ sweep สร้างไม่สำเร็จครั้งล่าสุด (ดู sweepStaleRounds)
   private readonly sweepFailedAt = new Map<number, number>();
   private browserPromise: Promise<Browser> | null = null;
+  private lastRender: Promise<unknown> = Promise.resolve();
   private sweepTimer: NodeJS.Timeout | null = null;
   private recoveryTimers: NodeJS.Timeout[] = [];
 
@@ -548,12 +549,17 @@ export class ReportsService
       this.getBrowser().catch(() => undefined),
     ]);
 
-    const generatedAt = new Date();
-    const pdfBuffer = await this.renderReportPdf(
-      roundId,
-      locale,
-      generatedAt,
-      thumbMap,
+    const { generatedAt, pdfBuffer } = await this.afterOtherRenders(
+      async () => {
+        const generatedAt = new Date();
+        const pdfBuffer = await this.renderReportPdf(
+          roundId,
+          locale,
+          generatedAt,
+          thumbMap,
+        );
+        return { generatedAt, pdfBuffer };
+      },
     );
     const url = await this.storageService.uploadPdf(pdfBuffer, 'reports');
 
@@ -946,6 +952,13 @@ export class ReportsService
       this.browserPromise = null;
       throw error;
     }
+  }
+
+  // One page at a time: each open report holds all its photos in Chrome's memory.
+  private afterOtherRenders<T>(render: () => Promise<T>): Promise<T> {
+    const result = this.lastRender.then(render);
+    this.lastRender = result.catch(() => undefined);
+    return result;
   }
 
   private async renderReportPdf(
