@@ -70,6 +70,26 @@ test('using the app renews the session, and leaving it idle ends it', async ({ p
   await expect(page).toHaveURL(/#\/login/);
 });
 
+test('the address data loads once the office types an address, not before', async ({ page }) => {
+  const admin = await createAccount(await loginAsSuperAdmin(), 'admin');
+  const addressFiles: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().includes('thai_address')) addressFiles.push(request.url());
+  });
+  await logIn(page, admin.email);
+  await expect(page).toHaveURL(/#\/admin/);
+  await page.goto('/#/admin/work/create');
+  const subDistrict = page.getByPlaceholder(/^ตำบล/);
+  await expect(subDistrict).toBeVisible();
+  expect(addressFiles).toEqual([]);
+
+  await subDistrict.fill('แสนสุข');
+  await page.getByText('เมืองชลบุรี » ชลบุรี » 20130').click();
+
+  await expect(page.getByPlaceholder(/^จังหวัด/)).toHaveValue('ชลบุรี');
+  expect(addressFiles).toHaveLength(1);
+});
+
 test('an inspection goes from the inspector to the customer', async ({ page, browser }) => {
   let admin!: Account;
   let inspector!: Account;

@@ -427,6 +427,7 @@ export class AuthService {
   ): Promise<number | null> {
     const inspector = await this.authUsersRepo.findOne({
       where: { id: inspectorId },
+      select: { id: true, teamId: true },
     });
     return inspector?.teamId ?? null;
   }
@@ -457,31 +458,33 @@ export class AuthService {
     return !!teamMember;
   }
 
-  // เช็คระดับรอบตรวจโดยตรงผ่าน inspection_team_member — ทั้งแถวที่ผูก inspector ตรงๆ
-  // (assign เฉพาะบางรอบ ไม่ผูกทั้ง job) และแถวที่ผูกผ่าน "team" ที่ inspector สังกัดอยู่
-  // รวมถึงแถว assignment ที่ผูกกับรอบนี้ตรงๆ (round ไม่เป็น null) — คนที่ถูกเพิ่มเข้ารอบนี้
-  // เป็นรายบุคคลผ่านหน้า admin โดยไม่ได้อยู่ใน team_member
-  private async isInspectorAssignedToRound(
+  // An inspector reaches a round in one of four ways: assigned to the whole job, assigned to this
+  // round, a member of this round, or in a team that has a round of the job.
+  private async isInspectorAllowedOnRound(
     inspectorId: number,
-    roundId: number,
+    round: InspectionRound,
   ): Promise<boolean> {
-    const directMember = await this.teamMembersRepo.findOne({
-      where: { round: { roundId }, inspector: { id: inspectorId } },
-    });
-    if (directMember) return true;
-
-    const roundAssignment = await this.assignmentsRepo.findOne({
-      where: { round: { roundId }, inspector: { id: inspectorId } },
-    });
-    if (roundAssignment) return true;
-
+    const inspector = { id: inspectorId };
+    const { roundId } = round;
+    const { jobId } = round.job;
     const teamId = await this.getInspectorTeamId(inspectorId);
-    if (!teamId) return false;
-
-    const teamMember = await this.teamMembersRepo.findOne({
-      where: { round: { roundId }, team: { team_Id: teamId } },
-    });
-    return !!teamMember;
+    const [isAssigned, isMember] = await Promise.all([
+      this.assignmentsRepo.exists({
+        where: [
+          { job: { jobId }, inspector, round: IsNull() },
+          { round: { roundId }, inspector },
+        ],
+      }),
+      this.teamMembersRepo.exists({
+        where: [
+          { round: { roundId }, inspector },
+          ...(teamId
+            ? [{ round: { job: { jobId } }, team: { team_Id: teamId } }]
+            : []),
+        ],
+      }),
+    ]);
+    return isAssigned || isMember;
   }
 
   private async assertInspectorPayloadCanAccessJob(
@@ -532,11 +535,7 @@ export class AuthService {
     if (staffPayload) {
       if (staffPayload.role === 'inspector') {
         const inspectorId = Number(staffPayload.sub);
-        const [assignedToRound, assignedToJob] = await Promise.all([
-          this.isInspectorAssignedToRound(inspectorId, round.roundId),
-          this.isInspectorAssignedToJob(inspectorId, round.job.jobId),
-        ]);
-        if (!assignedToRound && !assignedToJob) {
+        if (!(await this.isInspectorAllowedOnRound(inspectorId, round))) {
           throw new ForbiddenException('คุณไม่มีสิทธิ์เข้าถึงรอบตรวจนี้');
         }
       }

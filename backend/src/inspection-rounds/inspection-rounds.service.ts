@@ -1,3 +1,4 @@
+import { ROUND_LIST_COLUMNS } from './round-list-columns';
 import { assertScheduledDateAllowed } from './round-date.util';
 import {
   Injectable,
@@ -466,6 +467,7 @@ export class InspectionRoundsService implements OnModuleDestroy {
 
     return this.inspectionRoundsRepo
       .createQueryBuilder('round')
+      .select(ROUND_LIST_COLUMNS.map((column) => `round.${column}`))
       .leftJoinAndSelect('round.job', 'job')
       .leftJoinAndSelect('job.customer', 'customer')
       .leftJoinAndSelect('job.address', 'address')

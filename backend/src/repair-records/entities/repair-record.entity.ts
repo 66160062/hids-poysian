@@ -4,12 +4,14 @@ import {
   Column,
   DeleteDateColumn,
   Entity,
+  Index,
   JoinColumn,
   ManyToOne,
   OneToOne,
   PrimaryGeneratedColumn,
 } from 'typeorm';
 @Entity('repair_record')
+@Index('IDX_repair_record_defect', ['defect'])
 export class RepairRecord {
   @PrimaryGeneratedColumn({ name: 'repair_id' })
   repairId!: number;

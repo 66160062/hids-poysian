@@ -20,7 +20,7 @@ import { UpdateDefectDto } from './dto/update-defect.dto';
 import { ContractorUpdateDefectDto } from './dto/contractor-update-defect.dto';
 import { ApiConsumes } from '@nestjs/swagger';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { memoryStorage } from 'multer';
+import { IMAGE_UPLOAD_OPTIONS } from 'src/common/uploads/image-upload.options';
 import { LinkTokenGuard } from 'src/auth/link-token.guard';
 import { RoundAccessGuard } from 'src/auth/round-access.guard';
 import { AuthGuard } from 'src/auth/auth.guard';
@@ -38,13 +38,6 @@ type LinkTokenPayload = {
 // guard ทุกตัวบน controller นี้ (AuthGuard/DefectAccessGuard) เซ็ต request.user เสมอ
 // role ที่ได้ใช้ตัดสินว่าแก้รอบที่ SUBMITTED ได้ไหม (แอดมินได้ คนอื่นไม่ได้ — ดู DefectsService)
 type RequestWithUser = Request & { user?: { sub?: number; role?: string } };
-
-// รูปจากมือถือหลังบีบอัดฝั่ง client ไม่เกิน ~1MB เผื่อกรณีส่งต้นฉบับมาตรงๆ ไว้ที่ 15MB
-// (เดิมไม่มี limit ไฟล์ใหญ่แค่ไหนก็ถูกโหลดเข้า memory ทั้งก้อน)
-const IMAGE_UPLOAD_OPTIONS = {
-  storage: memoryStorage(),
-  limits: { fileSize: 15 * 1024 * 1024 },
-};
 
 @Controller('defects')
 export class DefectsController {

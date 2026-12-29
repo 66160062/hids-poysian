@@ -8,6 +8,7 @@ import {
   loginAsSuperAdmin,
   must,
   PASSWORD,
+  unique,
 } from './support/api';
 
 describe('login and roles', () => {
@@ -92,6 +93,56 @@ describe('login and roles', () => {
     await call('get', path, inspector.token).expect(403);
     await assignInspector(admin.token, job.jobId, inspector.id);
     await call('get', path, inspector.token).expect(200);
+  });
+
+  it('opens only the assigned round to an inspector who was assigned to that round', async () => {
+    const job = await createJob(admin.token);
+    const [assigned, other] = await Promise.all([
+      createRound(admin.token, job.jobId, 1),
+      createRound(admin.token, job.jobId, 2),
+    ]);
+    await must(
+      call('post', '/job-assignments', admin.token).send({
+        jobId: job.jobId,
+        inspectorId: inspector.id,
+        roundId: assigned.roundId,
+      }),
+    );
+
+    const open = (roundId: number) =>
+      call('get', `/inspection-rounds/${roundId}`, inspector.token);
+    await open(assigned.roundId).expect(200);
+    await open(other.roundId).expect(403);
+  });
+
+  it('opens a job to the members of its team, and to no other team', async () => {
+    const createTeam = () =>
+      must<{ team_Id: number }>(
+        call('post', '/teams', admin.token).field('team_name', unique('ทีม')),
+      );
+    const [team, otherTeam] = await Promise.all([createTeam(), createTeam()]);
+    const [member, outsider] = await Promise.all([
+      createAccount(await loginAsSuperAdmin(), 'inspector'),
+      createAccount(await loginAsSuperAdmin(), 'inspector'),
+    ]);
+    const joinTeam = (userId: number, teamId: number) =>
+      must(
+        call('patch', `/users/${userId}`, admin.token).field('teamId', teamId),
+      );
+    await joinTeam(member.id, team.team_Id);
+    await joinTeam(outsider.id, otherTeam.team_Id);
+    const job = await createJob(admin.token);
+    const round = await createRound(admin.token, job.jobId);
+    await must(
+      call('post', '/assignments', admin.token).send({
+        jobId: job.jobId,
+        teamId: team.team_Id,
+      }),
+    );
+
+    const path = `/inspection-rounds/${round.roundId}`;
+    await call('get', path, member.token).expect(200);
+    await call('get', path, outsider.token).expect(403);
   });
 
   it('limits a customer link to its own job', async () => {

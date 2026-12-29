@@ -6,6 +6,7 @@ import { AddForeignKeyIndexes1764576001000 } from './migrations/1764576001000-Ad
 import { AddSummaryItemCustomValue1764576002000 } from './migrations/1764576002000-AddSummaryItemCustomValue';
 import { AddSummaryTemplateActiveAndOrder1764576003000 } from './migrations/1764576003000-AddSummaryTemplateActiveAndOrder';
 import { AddInspectionRoundApprovalLog1764576004000 } from './migrations/1764576004000-AddInspectionRoundApprovalLog';
+import { AddReadPathIndexes1764576005000 } from './migrations/1764576005000-AddReadPathIndexes';
 
 const makeEnvGetter =
   (env: Record<string, string | undefined>) =>
@@ -163,6 +164,7 @@ describe('buildTypeOrmOptions', () => {
       AddSummaryItemCustomValue1764576002000,
       AddSummaryTemplateActiveAndOrder1764576003000,
       AddInspectionRoundApprovalLog1764576004000,
+      AddReadPathIndexes1764576005000,
     ]);
   });
 });

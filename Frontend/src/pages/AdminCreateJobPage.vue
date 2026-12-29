@@ -1067,15 +1067,25 @@ const showMenu = reactive({
   postalCode: false,
 });
 
-const handleAddressInput = (
+let addressSearch = 0;
+
+const handleAddressInput = async (
   val: string | number | null,
   field: 'province' | 'district' | 'subDistrict' | 'postalCode',
 ) => {
+  const search = ++addressSearch;
   // Close all menus first
   Object.keys(showMenu).forEach((k) => (showMenu[k as keyof typeof showMenu] = false));
 
   if (val) {
-    addressOptions.value = thaiAddress.filterAddresses(String(val));
+    const options = await thaiAddress.filterAddresses(String(val)).catch((error: unknown) => {
+      // ไม่มีคำแนะนำก็ยังกรอกที่อยู่เองได้
+      console.error('Loading the address data failed:', error);
+      return [];
+    });
+    // พิมพ์ต่อหรือเลือกที่อยู่ไปแล้วระหว่างรอ ผลนี้จึงเก่าเกินไป
+    if (search !== addressSearch) return;
+    addressOptions.value = options;
     showMenu[field] = addressOptions.value.length > 0;
   } else {
     addressOptions.value = [];
@@ -1083,6 +1093,7 @@ const handleAddressInput = (
 };
 
 const onAddressSelected = (address: ThaiAddress) => {
+  addressSearch++;
   form.province = address.province;
   form.district = address.amphoe;
   form.subDistrict = address.district;

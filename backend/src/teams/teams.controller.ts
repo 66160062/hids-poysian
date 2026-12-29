@@ -23,7 +23,7 @@ import {
   ApiOperation,
 } from '@nestjs/swagger';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { memoryStorage } from 'multer';
+import { IMAGE_UPLOAD_OPTIONS } from 'src/common/uploads/image-upload.options';
 import { StorageService } from 'src/storage/storage.service';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { AdminGuard } from 'src/auth/admin.guard';
@@ -48,7 +48,7 @@ export class TeamsController {
   @UseGuards(AdminGuard)
   @ApiConsumes('multipart/form-data')
   @ApiBody({ description: 'ข้อมูลทีม', type: CreateTeamDto })
-  @UseInterceptors(FileInterceptor('logo_url', { storage: memoryStorage() }))
+  @UseInterceptors(FileInterceptor('logo_url', IMAGE_UPLOAD_OPTIONS))
   async create(
     @Req() req: Request & { user: JwtUser },
     @UploadedFile() file: Express.Multer.File,
@@ -102,7 +102,7 @@ export class TeamsController {
   @Patch(':id')
   @UseGuards(AdminGuard)
   @ApiConsumes('multipart/form-data')
-  @UseInterceptors(FileInterceptor('logo_url', { storage: memoryStorage() }))
+  @UseInterceptors(FileInterceptor('logo_url', IMAGE_UPLOAD_OPTIONS))
   async update(
     @Req() req: Request & { user: JwtUser },
     @Param('id') id: string,

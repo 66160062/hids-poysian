@@ -888,6 +888,90 @@ describe('ReportsService', () => {
     });
   });
 
+  describe('renders of different rounds', () => {
+    it('run one at a time, and a failed one does not block the next', async () => {
+      defectRepo.find.mockResolvedValue([]);
+      roundRepo.findOneBy.mockImplementation(
+        ({ roundId }: { roundId: number }) =>
+          Promise.resolve({
+            roundId,
+            roundNumber: 1,
+            lastPdfHash: 'stale-hash',
+            lastPdfUrl: null,
+          }),
+      );
+      let openPages = 0;
+      let mostOpenPages = 0;
+      const browser = {
+        connected: true,
+        close: jest.fn(),
+        newPage: jest.fn().mockImplementation(() => {
+          openPages += 1;
+          mostOpenPages = Math.max(mostOpenPages, openPages);
+          const page = createMockPage();
+          page.close.mockImplementation(() => {
+            openPages -= 1;
+            return Promise.resolve();
+          });
+          if (browser.newPage.mock.calls.length === 1) {
+            page.goto.mockRejectedValue(new Error('page crashed'));
+          }
+          return Promise.resolve(page);
+        }),
+      };
+      launchMock.mockResolvedValue(browser);
+
+      const results = await Promise.allSettled(
+        [1, 2, 3].map((roundId) => service.regenerateIfChanged(roundId)),
+      );
+
+      expect(results.map(({ status }) => status)).toEqual([
+        'rejected',
+        'fulfilled',
+        'fulfilled',
+      ]);
+      expect(mostOpenPages).toBe(1);
+    });
+
+    it('do not hold up the PDF of an approval email', async () => {
+      defectRepo.find.mockResolvedValue([]);
+      roundRepo.findOneBy.mockImplementation(
+        ({ roundId }: { roundId: number }) =>
+          Promise.resolve({ roundId, roundNumber: 1, lastPdfUrl: null }),
+      );
+      const stuckPage = createMockPage();
+      let release!: () => void;
+      stuckPage.goto.mockReturnValue(
+        new Promise<void>((done) => (release = done)),
+      );
+      const browser = createMockBrowser(createMockPage());
+      browser.newPage.mockResolvedValueOnce(stuckPage);
+      launchMock.mockResolvedValue(browser);
+
+      const queued = service.regenerateIfChanged(1);
+      while (!stuckPage.goto.mock.calls.length) await Promise.resolve();
+
+      await expect(
+        service.regenerateIfChanged(2, 'th-TH', { allowApproved: true }),
+      ).resolves.toBeTruthy();
+
+      release();
+      await queued;
+    });
+
+    it('do not open Chrome again after the shutdown closed it', async () => {
+      defectRepo.find.mockResolvedValue([]);
+      roundRepo.findOneBy.mockResolvedValue({ roundId: 1, roundNumber: 1 });
+      await service.beforeApplicationShutdown();
+      launchMock.mockClear();
+
+      await expect(service.regenerateIfChanged(1)).rejects.toThrow(
+        'shutting down',
+      );
+      expect(launchMock).not.toHaveBeenCalled();
+    });
+  });
+
   describe('sweepStaleRounds', () => {
     // เรียก sweep ผ่าน timer ที่ onModuleInit ตั้งไว้ จะได้ทดสอบของจริงโดยไม่ต้องแตะ private method
     const runSweep = async () => {

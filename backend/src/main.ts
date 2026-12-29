@@ -17,7 +17,8 @@ async function bootstrap() {
   const documentFactory = () => SwaggerModule.createDocument(app, config);
   SwaggerModule.setup('api', app, documentFactory);
 
-  app.enableCors();
+  // Browsers ask again before every request with a token, unless they may remember the answer.
+  app.enableCors({ maxAge: 24 * 60 * 60 });
 
   // whitelist: ตัด field ที่ไม่ได้ประกาศใน DTO ทิ้ง กัน mass assignment (เช่นส่ง role/branchId แอบเข้ามา)
   // ยังไม่เปิด forbidNonWhitelisted เพราะ frontend บางหน้าส่ง field เกินมา (เช่น roundId ใน POST /assignments)

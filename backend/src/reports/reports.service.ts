@@ -81,6 +81,8 @@ export class ReportsService
   // roundId -> เวลาที่ sweep สร้างไม่สำเร็จครั้งล่าสุด (ดู sweepStaleRounds)
   private readonly sweepFailedAt = new Map<number, number>();
   private browserPromise: Promise<Browser> | null = null;
+  private lastRender: Promise<unknown> = Promise.resolve();
+  private browserClosedForGood = false;
   private sweepTimer: NodeJS.Timeout | null = null;
   private recoveryTimers: NodeJS.Timeout[] = [];
 
@@ -154,6 +156,7 @@ export class ReportsService
   async beforeApplicationShutdown(): Promise<void> {
     await waitAtMost(SHUTDOWN_RENDER_WAIT_MS, this.inFlight.values());
 
+    this.browserClosedForGood = true;
     const pendingBrowser = this.browserPromise;
     this.browserPromise = null;
     if (!pendingBrowser) return;
@@ -548,13 +551,20 @@ export class ReportsService
       this.getBrowser().catch(() => undefined),
     ]);
 
-    const generatedAt = new Date();
-    const pdfBuffer = await this.renderReportPdf(
-      roundId,
-      locale,
-      generatedAt,
-      thumbMap,
-    );
+    const render = async () => {
+      const generatedAt = new Date();
+      const pdfBuffer = await this.renderReportPdf(
+        roundId,
+        locale,
+        generatedAt,
+        thumbMap,
+      );
+      return { generatedAt, pdfBuffer };
+    };
+    // The approval email waits for its PDF, and a shutdown gives it only seconds, so it skips the queue.
+    const { generatedAt, pdfBuffer } = options.allowApproved
+      ? await render()
+      : await this.afterOtherRenders(render);
     const url = await this.storageService.uploadPdf(pdfBuffer, 'reports');
 
     // เซฟ hash/url/generatedAt พร้อมกันทีเดียวหลัง render สำเร็จ — render พังเมื่อไหร่ DB ไม่ถูกแตะเลย
@@ -914,6 +924,10 @@ export class ReportsService
   // reuse browser ตัวเดิมข้าม render — launch ใหม่ทุกครั้งกินเวลาหลักวินาทีและ RAM อีกก้อนโดยไม่จำเป็น
   // ปิดเฉพาะ page ต่อ render ส่วน browser ปิดตอน beforeApplicationShutdown
   private async getBrowser(): Promise<Browser> {
+    // A queued render would otherwise open a new Chrome that nothing closes.
+    if (this.browserClosedForGood) {
+      throw new Error('The server is shutting down');
+    }
     const existing = this.browserPromise;
     if (existing) {
       try {
@@ -946,6 +960,13 @@ export class ReportsService
       this.browserPromise = null;
       throw error;
     }
+  }
+
+  // One page at a time: each open report holds all its photos in Chrome's memory.
+  private afterOtherRenders<T>(render: () => Promise<T>): Promise<T> {
+    const result = this.lastRender.then(render);
+    this.lastRender = result.catch(() => undefined);
+    return result;
   }
 
   private async renderReportPdf(
