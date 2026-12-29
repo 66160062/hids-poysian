@@ -6,3 +6,9 @@ export const IMAGE_UPLOAD_OPTIONS = {
   storage: memoryStorage(),
   limits: { fileSize: 15 * 1024 * 1024 },
 };
+
+// หน้าเว็บส่งไฟล์แปลนต้นฉบับมาโดยไม่บีบอัด แปลนที่สแกนมาจึงใหญ่กว่ารูปถ่ายมาก
+export const HOUSE_PLAN_UPLOAD_OPTIONS = {
+  storage: memoryStorage(),
+  limits: { fileSize: 50 * 1024 * 1024 },
+};

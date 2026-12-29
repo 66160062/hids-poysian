@@ -1078,7 +1078,11 @@ const handleAddressInput = async (
   Object.keys(showMenu).forEach((k) => (showMenu[k as keyof typeof showMenu] = false));
 
   if (val) {
-    const options = await thaiAddress.filterAddresses(String(val));
+    const options = await thaiAddress.filterAddresses(String(val)).catch((error: unknown) => {
+      // ไม่มีคำแนะนำก็ยังกรอกที่อยู่เองได้
+      console.error('Loading the address data failed:', error);
+      return [];
+    });
     // พิมพ์ต่อหรือเลือกที่อยู่ไปแล้วระหว่างรอ ผลนี้จึงเก่าเกินไป
     if (search !== addressSearch) return;
     addressOptions.value = options;

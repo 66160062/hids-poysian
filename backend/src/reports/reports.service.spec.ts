@@ -932,6 +932,44 @@ describe('ReportsService', () => {
       ]);
       expect(mostOpenPages).toBe(1);
     });
+
+    it('do not hold up the PDF of an approval email', async () => {
+      defectRepo.find.mockResolvedValue([]);
+      roundRepo.findOneBy.mockImplementation(
+        ({ roundId }: { roundId: number }) =>
+          Promise.resolve({ roundId, roundNumber: 1, lastPdfUrl: null }),
+      );
+      const stuckPage = createMockPage();
+      let release!: () => void;
+      stuckPage.goto.mockReturnValue(
+        new Promise<void>((done) => (release = done)),
+      );
+      const browser = createMockBrowser(createMockPage());
+      browser.newPage.mockResolvedValueOnce(stuckPage);
+      launchMock.mockResolvedValue(browser);
+
+      const queued = service.regenerateIfChanged(1);
+      while (!stuckPage.goto.mock.calls.length) await Promise.resolve();
+
+      await expect(
+        service.regenerateIfChanged(2, 'th-TH', { allowApproved: true }),
+      ).resolves.toBeTruthy();
+
+      release();
+      await queued;
+    });
+
+    it('do not open Chrome again after the shutdown closed it', async () => {
+      defectRepo.find.mockResolvedValue([]);
+      roundRepo.findOneBy.mockResolvedValue({ roundId: 1, roundNumber: 1 });
+      await service.beforeApplicationShutdown();
+      launchMock.mockClear();
+
+      await expect(service.regenerateIfChanged(1)).rejects.toThrow(
+        'shutting down',
+      );
+      expect(launchMock).not.toHaveBeenCalled();
+    });
   });
 
   describe('sweepStaleRounds', () => {
