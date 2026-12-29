@@ -39,7 +39,11 @@ const routes: RouteRecordRaw[] = [
     path: '/customer',
     component: () => import('layouts/CustomerScreen.vue'),
     children: [
-      { path: '', component: () => import('pages/CustomerMainPage.vue'), meta: { icon: 'home' } },
+      {
+        path: '',
+        component: () => import('pages/CustomerMainPage.vue'),
+        meta: { title: 'nav.customer.menuDashboard', icon: 'home' },
+      },
       {
         path: 'defect',
         name: 'defectList',
@@ -119,12 +123,6 @@ const routes: RouteRecordRaw[] = [
         component: () => import('pages/AdminWorkListPage.vue'),
         meta: { title: 'nav.admin.titleWork', icon: 'business_center' },
       },
-
-      {
-        path: 'profile',
-        component: () => import('pages/AdminProfilePage.vue'),
-        meta: { title: 'nav.admin.titleProfile', icon: 'person' },
-      },
       {
         path: 'users',
         component: () => import('pages/AdminUserManagementPage.vue'),
@@ -165,6 +163,18 @@ const routes: RouteRecordRaw[] = [
       //   component: () => import('pages/AdminMainPage.vue'),
       //   meta: { title: 'nav.admin.titleSettings', icon: 'settings' },
       // },
+    ],
+  },
+  {
+    // route แยกต่างหาก ไม่ซ้อนใน AdminScreen.vue เพราะหน้านี้มี q-layout/q-header/q-footer ของตัวเอง
+    path: '/admin/profile',
+    component: () => import('layouts/FullScreen.vue'),
+    children: [
+      {
+        path: '',
+        component: () => import('pages/AdminProfilePage.vue'),
+        meta: { title: 'nav.admin.titleProfile', icon: 'person' },
+      },
     ],
   },
   {

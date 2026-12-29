@@ -313,7 +313,7 @@
         <q-card-section class="row items-center q-pt-none q-pb-none">
           <div class="section-title">{{ t('customer.main.selectCategoryToExport') }}</div>
           <q-space />
-          <q-btn icon="close" flat round dense v-close-popup />
+          <q-btn icon="close" flat round :aria-label="t('customer.main.cancel')" v-close-popup />
         </q-card-section>
 
         <q-scroll-area style="height: calc(85vh - 160px);">
@@ -358,7 +358,7 @@
     >
       <q-card class="bg-grey-3 column">
         <q-toolbar class="bg-white text-dark shadow-2 z-top">
-          <q-btn flat round dense icon="close" v-close-popup />
+          <q-btn flat round icon="close" :aria-label="t('customer.main.cancel')" v-close-popup />
           <q-toolbar-title class="text-weight-bold" style="font-size: 16px;">
             {{
               activeCategoryFilter.length
@@ -416,21 +416,13 @@
         </q-card-section>
       </q-card>
     </q-dialog>
-
-    <q-footer class="bg-white">
-      <q-tabs :model-value="activeTab" @update:model-value="(tab) => router.push(`/app/${tab}`)">
-        <q-tab name="overview" icon="home" :label="t('customer.main.tabOverview')" />
-        <q-tab name="defect" icon="list_alt" :label="t('customer.main.tabDefectList')" />
-        <q-tab name="report" icon="description" :label="t('customer.main.tabReport')" />
-      </q-tabs>
-    </q-footer>
   </q-page>
 </template>
 
 <script setup lang="ts">
 import { useDefectSummary } from 'src/stores/useDefectSummary';
 import { computed, onMounted, ref } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { useRoute } from 'vue-router';
 import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
 import { formatThaiAddress } from 'src/utils/thaiAddress';
@@ -466,9 +458,7 @@ const {
   fetchSummary,
 } = useDefectSummary();
 
-const router = useRouter();
 const route = useRoute();
-const activeTab = computed(() => route.path.split('/').pop());
 const dialog = ref(false);
 function review() {
   dialog.value = true;
@@ -936,8 +926,8 @@ async function loadOverview(jobId: number) {
 }
 
 .field-label {
-  font-size: 11px;
-  color: #9e9e9e;
+  font-size: 12px;
+  color: #616161;
   margin-bottom: 2px;
 }
 
@@ -957,8 +947,8 @@ async function loadOverview(jobId: number) {
 }
 
 .stat-label {
-  font-size: 10px;
-  color: #9e9e9e;
+  font-size: 12px;
+  color: #616161;
   line-height: 1.3;
   margin-bottom: 4px;
 }
@@ -979,8 +969,8 @@ async function loadOverview(jobId: number) {
   display: flex;
   flex-direction: column;
   align-items: center;
-  flex: 0 0 auto;
-  width: 56px;
+  flex: 1 1 0;
+  min-width: 56px;
   text-align: center;
 }
 
@@ -1009,9 +999,9 @@ async function loadOverview(jobId: number) {
 }
 
 .wf-label {
-  font-size: 9.5px;
-  color: #555;
-  line-height: 1.2;
+  font-size: 12px;
+  color: #424242;
+  line-height: 1.25;
   word-break: keep-all;
 }
 

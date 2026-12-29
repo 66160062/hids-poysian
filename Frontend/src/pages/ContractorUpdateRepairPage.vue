@@ -1,14 +1,14 @@
 <template>
-  <q-page class="update-repair-page bg-white">
+  <q-page class="update-repair-page bg-white" :class="{ 'update-repair-page--editable': !isReadOnly }">
     <div class="q-px-md q-pt-md q-pb-xl">
 
       <div class="row items-center justify-between q-mb-xs">
-        <div class="text-caption text-grey-5 text-weight-medium">#{{ defect.code }}</div>
+        <div class="text-caption text-grey-6 text-weight-medium">#{{ defect.code }}</div>
         <q-badge
           :color="statusColor(defect.status)"
           text-color="white"
           class="q-px-sm text-weight-bold"
-          style="font-size: 10px; padding: 4px 8px"
+          style="font-size: 12px; padding: 4px 10px"
         >
           {{ defectStatusLabel(defect.status) }}
         </q-badge>
@@ -32,7 +32,7 @@
           <div v-if="defect.severity" class="detail-row q-mt-sm">
             <div class="col">
               <div class="detail-label">{{ t('contractor.updateRepair.severity') }}</div>
-              <div class="detail-value">{{ defect.severity }}</div>
+              <div class="detail-value">{{ formatSeverity(defect.severity) }}</div>
             </div>
           </div>
 
@@ -62,14 +62,12 @@
           <div v-if="defect.planId" class="q-mt-sm">
             <q-btn
               flat
-              dense
               no-caps
-              size="sm"
               color="primary"
               icon="place"
               :label="t('components.planPosition.viewButton')"
-              class="bg-blue-1 text-primary q-px-sm"
-              style="border-radius: 6px; font-weight: 500;"
+              class="bg-blue-1 text-primary q-px-md"
+              style="border-radius: 8px; font-weight: 500; min-height: 40px;"
               @click="showPlanDialog = true"
             />
           </div>
@@ -85,12 +83,14 @@
         <div class="q-mb-lg" style="position: relative;">
           <img
             :src="defect.beforeImage"
+            :alt="t('contractor.updateRepair.step1Title')"
+            loading="lazy"
             class="repair-photo cursor-pointer"
             style="border:2px solid #1976D2;"
             @click="openImageViewer(defect.beforeImage)"
           />
           <div style="position:absolute; top:8px; left:8px;">
-            <q-badge color="red" :label="t('common.photo.before')" style="font-size:11px; font-weight:700;" />
+            <q-badge color="red" :label="t('common.photo.before')" style="font-size:12px; font-weight:700;" />
           </div>
         </div>
 
@@ -100,12 +100,14 @@
         <div class="q-mb-lg" style="position: relative;">
           <img
             :src="savedAfterImage || defect.beforeImage"
+            :alt="t('contractor.updateRepair.step2TitleReadonly')"
+            loading="lazy"
             class="repair-photo cursor-pointer"
             style="border:2px solid #4CAF50;"
             @click="openImageViewer(savedAfterImage || defect.beforeImage)"
           />
           <div style="position:absolute; top:8px; left:8px;">
-            <q-badge color="green" :label="t('common.photo.after')" style="font-size:11px; font-weight:700;" />
+            <q-badge color="green" :label="t('common.photo.after')" style="font-size:12px; font-weight:700;" />
           </div>
         </div>
 
@@ -126,12 +128,14 @@
         <div class="q-mb-lg" style="position: relative;">
           <img
             :src="defect.beforeImage"
+            :alt="t('contractor.updateRepair.step1Title')"
+            loading="lazy"
             class="repair-photo cursor-pointer"
             style="border:2px solid #1976D2;"
             @click="openImageViewer(defect.beforeImage)"
           />
           <div style="position:absolute; top:8px; left:8px;">
-            <q-badge color="red" :label="t('common.photo.before')" style="font-size:11px; font-weight:700;" />
+            <q-badge color="red" :label="t('common.photo.before')" style="font-size:12px; font-weight:700;" />
           </div>
         </div>
 
@@ -141,7 +145,7 @@
         </div>
 
         <div class="column items-center q-mb-md">
-          <q-btn round color="primary" size="xl" style="width:80px; height:80px;" @click="triggerCamera">
+          <q-btn round color="primary" size="xl" style="width:80px; height:80px;" :aria-label="t('contractor.updateRepair.tapToCapture')" @click="triggerCamera">
             <q-icon name="photo_camera" size="36px" />
           </q-btn>
           <div class="camera-label q-mt-xs">{{ t('contractor.updateRepair.tapToCapture') }}</div>
@@ -153,15 +157,17 @@
           <template v-if="afterImageUrl">
             <img
               :src="afterImageUrl"
+              :alt="t('contractor.updateRepair.step2TitleEdit')"
+              loading="lazy"
               class="repair-photo cursor-pointer"
               style="border:2px solid #4CAF50;"
               @click="openImageViewer(afterImageUrl)"
             />
             <div style="position:absolute; top:8px; left:8px;">
-              <q-badge color="green" :label="t('common.photo.after')" style="font-size:11px; font-weight:700;" />
+              <q-badge color="green" :label="t('common.photo.after')" style="font-size:12px; font-weight:700;" />
             </div>
             <div style="position:absolute; top:4px; right:4px;">
-              <q-btn round flat icon="close" color="white" size="sm" @click.stop="clearAfterImage" />
+              <q-btn round flat icon="close" color="white" class="bg-dark" style="min-width: 40px; min-height: 40px; opacity: 0.85;" :aria-label="t('common.dialog.cancel')" @click.stop="clearAfterImage" />
             </div>
           </template>
           <div
@@ -328,10 +334,17 @@ const statusColor = (status: string): string => {
   }
   return map[status] ?? 'grey'
 }
+
+const SEVERITY_KEYS = new Set(['HIGH', 'MEDIUM', 'LOW', 'CRITICAL', 'MAJOR', 'MINOR'])
+const formatSeverity = (severity: string): string => {
+  const upper = severity.trim().toUpperCase()
+  return SEVERITY_KEYS.has(upper) ? t(`common.severity.${upper}`) : severity
+}
 </script>
 
 <style scoped>
 .update-repair-page { --ease-out: cubic-bezier(0.23, 1, 0.32, 1); max-width: 480px; margin: 0 auto; width: 100%; }
+.update-repair-page--editable { padding-bottom: calc(96px + var(--safe-bottom, 0px)); }
 @media (min-width: 768px) {
   .update-repair-page { max-width: 720px; }
 }
@@ -356,9 +369,9 @@ const statusColor = (status: string): string => {
 }
 
 .detail-label {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
-  color: #9e9e9e;
+  color: #757575;
   text-transform: uppercase;
   letter-spacing: 0.03em;
 }

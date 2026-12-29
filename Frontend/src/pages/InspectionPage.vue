@@ -1,11 +1,11 @@
 <template>
   <q-layout view="lHh Lpr lFf">
     <q-page-container>
-      <q-page class="q-pa-md bg-white row justify-center" style="padding-bottom: 80px">
+      <q-page class="q-pa-md bg-white row justify-center inspection-page">
         <div class="detail-content">
         <SearchBar v-model="store.searchQuery" @filter="showFilter = true">
           <template #filter-btn>
-            <q-btn flat round @click="showFilter = true">
+            <q-btn flat round :aria-label="t('customer.defectList.filter')" @click="showFilter = true">
               <q-icon name="tune" color="grey-7" size="22px" />
               <q-badge v-if="store.activeFilterCount > 0" color="primary" floating rounded>
                 {{ store.activeFilterCount }}
@@ -22,8 +22,8 @@
               :selected="store.filter.groupBy === opt.value"
               :color="store.filter.groupBy === opt.value ? 'primary' : 'grey-3'"
               :text-color="store.filter.groupBy === opt.value ? 'white' : 'grey-8'"
-              dense
               clickable
+              class="filter-chip-btn"
               @click="store.filter.groupBy = opt.value"
             >
               {{ opt.label }}
@@ -33,12 +33,11 @@
           <q-btn-dropdown
             outline
             rounded
-            dense
             color="primary"
             :icon="store.sortOrder === 'desc' ? 'arrow_downward' : 'arrow_upward'"
             :label="store.sortOrder === 'desc' ? t('inspection.inspect.sortNewest') : t('inspection.inspect.sortOldest')"
             size="sm"
-            class="q-px-md text-weight-bold bg-white"
+            class="q-px-md text-weight-bold bg-white sort-dropdown-btn"
           >
             <q-list>
               <q-item clickable v-close-popup @click="store.sortOrder = 'desc'">
@@ -88,20 +87,30 @@
           </div>
         </div>
         </div>
-
-        <ActionFab v-if="!isLocked" @add="onAddDefectClick" />
       </q-page>
     </q-page-container>
 
-    <q-footer v-if="!isLocked" class="bg-transparent q-px-md q-pb-lg row justify-center">
-      <q-btn
-        color="primary"
-        :label="isAlreadyInspected ? t('inspection.inspect.confirmInspectionComplete') : t('inspection.inspect.saveInspectionEdit')"
-        class="full-width text-weight-bold shadow-3 footer-btn"
-        style="border-radius: 8px; height: 48px"
-        :loading="isSubmitting"
-        @click="confirmInspectionDialog"
-      />
+    <q-footer v-if="!isLocked" class="bg-white inspection-footer q-px-md q-pt-sm q-pb-md row justify-center">
+      <div class="row no-wrap items-center q-gutter-x-sm footer-btn full-width">
+        <q-btn
+          color="primary"
+          :label="isAlreadyInspected ? t('inspection.inspect.confirmInspectionComplete') : t('inspection.inspect.saveInspectionEdit')"
+          class="col text-weight-bold shadow-2"
+          style="border-radius: 10px; height: 48px"
+          :loading="isSubmitting"
+          @click="confirmInspectionDialog"
+        />
+        <q-btn
+          unelevated
+          outline
+          color="primary"
+          icon="add"
+          :aria-label="t('components.actionFab.addInspectionItem')"
+          class="bg-blue-1"
+          style="border-radius: 10px; height: 48px; width: 52px; flex-shrink: 0"
+          @click="onAddDefectClick"
+        />
+      </div>
     </q-footer>
 
     <FilterBottomSheet
@@ -126,7 +135,6 @@ import SearchBar from '../components/SearchBar.vue';
 import InspectionSummaryCard from '../components/InspectionSummaryCard.vue';
 import EmptyState from '../components/EmptyState.vue';
 import InspectionItemCard from '../components/InspectionItemCard.vue';
-import ActionFab from '../components/ActionFab.vue';
 import FilterBottomSheet from '../components/FilterBottomSheet.vue';
 import ConfirmActionDialog from '../components/ConfirmActionDialog.vue';
 import { useInspectionStore, type GroupedDefectItem } from 'src/stores/useInspection';
@@ -266,6 +274,24 @@ const isAlreadyInspected = ref(false);
 </script>
 
 <style scoped>
+.inspection-page {
+  padding-bottom: calc(96px + var(--safe-bottom, 0px));
+}
+
+.inspection-footer {
+  border-top: 1px solid #f0f0f0;
+}
+
+.filter-chip-btn {
+  min-height: 36px;
+  font-size: 12.5px;
+  padding: 0 12px;
+}
+
+.sort-dropdown-btn {
+  min-height: 36px;
+}
+
 .detail-content {
   width: 100%;
   max-width: 480px;

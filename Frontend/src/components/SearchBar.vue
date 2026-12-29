@@ -7,7 +7,17 @@
       </template>
     </q-input>
 
-    <q-btn round outline color="grey-4" text-color="grey-7" icon="tune" class="bg-white" @click="$emit('filter')" />
+    <q-btn
+      round
+      outline
+      color="grey-4"
+      text-color="grey-7"
+      icon="tune"
+      class="bg-white"
+      style="min-width: 44px; min-height: 44px"
+      :aria-label="t('customer.defectList.filter')"
+      @click="$emit('filter')"
+    />
   </div>
 </template>
 
