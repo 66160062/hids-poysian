@@ -3,6 +3,7 @@ import {
   PrimaryGeneratedColumn,
   Column,
   ManyToOne,
+  Index,
   JoinColumn,
   CreateDateColumn,
   DeleteDateColumn,
@@ -10,6 +11,7 @@ import {
 import { ConstructionDailyReport } from './construction-daily-report.entity';
 
 @Entity('daily_report_image')
+@Index('IDX_daily_report_image_report', ['dailyReport'])
 export class DailyReportImage {
   @PrimaryGeneratedColumn()
   imageId!: number;

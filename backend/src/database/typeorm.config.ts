@@ -1,3 +1,4 @@
+import { AddReadPathIndexes1764576005000 } from './migrations/1764576005000-AddReadPathIndexes';
 import { MigrationInterface } from 'typeorm';
 import { PostgresConnectionOptions } from 'typeorm/driver/postgres/PostgresConnectionOptions';
 import { SnakeNamingStrategy } from 'typeorm-naming-strategies';
@@ -90,6 +91,7 @@ export const MIGRATIONS: readonly MigrationConstructor[] = [
   AddSummaryItemCustomValue1764576002000,
   AddSummaryTemplateActiveAndOrder1764576003000,
   AddInspectionRoundApprovalLog1764576004000,
+  AddReadPathIndexes1764576005000,
 ];
 
 const DEFAULT_DB_PORT = 5432;

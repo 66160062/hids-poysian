@@ -2,6 +2,7 @@ import {
   Column,
   CreateDateColumn,
   Entity,
+  Index,
   JoinColumn,
   ManyToOne,
   PrimaryGeneratedColumn,
@@ -25,6 +26,7 @@ export enum ActivityLogType {
 export type ActivityLogColor = 'green' | 'orange' | 'blue' | 'purple';
 
 @Entity('activity_log')
+@Index('IDX_activity_log_job', ['job'])
 export class ActivityLog {
   @PrimaryGeneratedColumn()
   activityId!: number;

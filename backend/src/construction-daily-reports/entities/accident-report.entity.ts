@@ -4,11 +4,13 @@ import {
   Column,
   DeleteDateColumn,
   ManyToOne,
+  Index,
   JoinColumn,
 } from 'typeorm';
 import { ConstructionDailyReport } from './construction-daily-report.entity';
 
 @Entity('accident_report')
+@Index('IDX_accident_report_report', ['dailyReport'])
 export class AccidentReport {
   @PrimaryGeneratedColumn()
   accidentReportId!: number;
