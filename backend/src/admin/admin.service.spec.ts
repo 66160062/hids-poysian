@@ -11,13 +11,21 @@ describe('AdminService', () => {
   let service: AdminService;
   let jobsRepo: { find: jest.Mock; save: jest.Mock };
   let roundsRepo: { find: jest.Mock };
-  let defectsRepo: { find: jest.Mock };
+  let defectRows: Record<string, unknown>[];
+  let defectQuery: Record<string, jest.Mock>;
   let teamsRepo: { find: jest.Mock };
 
   beforeEach(async () => {
     jobsRepo = { find: jest.fn(), save: jest.fn() };
     roundsRepo = { find: jest.fn().mockResolvedValue([]) };
-    defectsRepo = { find: jest.fn().mockResolvedValue([]) };
+    defectRows = [];
+    defectQuery = Object.fromEntries(
+      ['leftJoin', 'select', 'addSelect', 'where', 'orderBy'].map((name) => [
+        name,
+        jest.fn().mockReturnThis(),
+      ]),
+    );
+    defectQuery.getRawMany = jest.fn(() => Promise.resolve(defectRows));
     teamsRepo = { find: jest.fn().mockResolvedValue([]) };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -25,7 +33,10 @@ describe('AdminService', () => {
         AdminService,
         { provide: getRepositoryToken(InspectionJob), useValue: jobsRepo },
         { provide: getRepositoryToken(InspectionRound), useValue: roundsRepo },
-        { provide: getRepositoryToken(Defect), useValue: defectsRepo },
+        {
+          provide: getRepositoryToken(Defect),
+          useValue: { createQueryBuilder: () => defectQuery },
+        },
         {
           provide: getRepositoryToken(Branch),
           useValue: {
@@ -250,46 +261,43 @@ describe('AdminService', () => {
         },
       );
 
-      defectsRepo.find.mockResolvedValue([
+      const structure = {
+        categoryName: 'งานโครงสร้าง',
+        categoryNameEn: 'Structure',
+      };
+      const sanitary = {
+        categoryName: 'งานสุขาภิบาล',
+        categoryNameEn: 'Sanitary',
+      };
+      defectRows = [
         {
           defectId: 1,
           status: 'verified',
-          round: { roundId: 102, job: { jobId: 10 } },
-          subCategories: [
-            {
-              name: 'งานสี',
-              category: { name: 'งานโครงสร้าง', nameEn: 'Structure' },
-            },
-            {
-              name: 'รอยร้าว',
-              category: { name: 'งานโครงสร้าง', nameEn: 'Structure' },
-            },
-          ],
+          roundId: 102,
+          subName: 'งานสี',
+          ...structure,
+        },
+        {
+          defectId: 1,
+          status: 'verified',
+          roundId: 102,
+          subName: 'รอยร้าว',
+          ...structure,
         },
         {
           defectId: 2,
           status: 'pending_repair',
-          round: { roundId: 102, job: { jobId: 10 } },
-          subCategories: [
-            {
-              name: 'ท่อน้ำตัน',
-              category: { name: 'งานสุขาภิบาล', nameEn: 'Sanitary' },
-            },
-          ],
+          roundId: 102,
+          subName: 'ท่อน้ำตัน',
+          ...sanitary,
         },
-      ]);
+      ];
 
       const result = await service.getDashboardData('2026-08-01');
 
-      expect(defectsRepo.find).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: {
-            round: {
-              roundId: expect.anything(),
-            },
-          },
-        }),
-      );
+      expect(defectQuery.where).toHaveBeenCalledWith(expect.any(String), {
+        roundIds: [102, 201],
+      });
 
       expect(result.totalDefects).toBe(2);
       expect(result.overallDefectResolution).toEqual({

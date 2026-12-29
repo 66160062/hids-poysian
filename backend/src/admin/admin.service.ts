@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, Between, FindOptionsWhere, In, Not } from 'typeorm';
+import { Repository, Between, FindOptionsWhere, Not } from 'typeorm';
 import { InspectionJob } from '../inspection-jobs/entities/inspection-job.entity';
 import { InspectionRound } from '../inspection-rounds/entities/inspection-round.entity';
 import { Defect, DefectStatus } from '../defects/entities/defect.entity';
@@ -54,6 +54,30 @@ const OTHER_CATEGORY_EN = 'Other';
  * - ไม่ใช้ `any` ทุกที่ตาม Skill Guideline
  * - ป้องกัน Data Leakage โดย strip ข้อมูล sensitive (password) ออกก่อนส่ง
  */
+interface DashboardDefectRow {
+  defectId: number;
+  status: string;
+  severity: string;
+  roundId: number;
+  contractorName: string | null;
+  subName: string | null;
+  subNameEn: string | null;
+  categoryName: string | null;
+  categoryNameEn: string | null;
+}
+
+interface DashboardDefect {
+  status: string;
+  severity: string;
+  roundId: number;
+  contractorName: string | null;
+  subCategories: {
+    name: string;
+    nameEn: string | null;
+    category: { name: string; nameEn: string | null } | null;
+  }[];
+}
+
 @Injectable()
 export class AdminService {
   constructor(
@@ -68,6 +92,60 @@ export class AdminService {
     @InjectRepository(Team)
     private readonly teamsRepo: Repository<Team>,
   ) {}
+
+  // Plain rows: the dashboard reads every open defect, and building entities for them took most of the request.
+  private async findDefectsOfRounds(
+    roundIds: number[],
+  ): Promise<DashboardDefect[]> {
+    if (roundIds.length === 0) return [];
+    const rows = await this.defectsRepo
+      .createQueryBuilder('defect')
+      .leftJoin('defect.round', 'round')
+      .leftJoin('defect.subCategories', 'sub')
+      .leftJoin('sub.category', 'category')
+      .leftJoin('defect.updatedBy', 'contractor')
+      .select('defect.defectId', 'defectId')
+      .addSelect('defect.status', 'status')
+      .addSelect('defect.severity', 'severity')
+      .addSelect('round.roundId', 'roundId')
+      .addSelect(
+        'COALESCE(contractor.companyName, contractor.fullName)',
+        'contractorName',
+      )
+      .addSelect('sub.name', 'subName')
+      .addSelect('sub.nameEn', 'subNameEn')
+      .addSelect('category.name', 'categoryName')
+      .addSelect('category.nameEn', 'categoryNameEn')
+      .where('round.roundId IN (:...roundIds)', { roundIds })
+      .orderBy('defect.defectId', 'ASC')
+      .getRawMany<DashboardDefectRow>();
+
+    const defects = new Map<number, DashboardDefect>();
+    for (const row of rows) {
+      let defect = defects.get(row.defectId);
+      if (!defect) {
+        const { status, severity, roundId, contractorName } = row;
+        defect = {
+          status,
+          severity,
+          roundId,
+          contractorName,
+          subCategories: [],
+        };
+        defects.set(row.defectId, defect);
+      }
+      if (row.subName !== null) {
+        defect.subCategories.push({
+          name: row.subName,
+          nameEn: row.subNameEn,
+          category: row.categoryName
+            ? { name: row.categoryName, nameEn: row.categoryNameEn }
+            : null,
+        });
+      }
+    }
+    return [...defects.values()];
+  }
 
   /**
    * ดึงข้อมูล Dashboard สถิติรวมและรายการงานในเดือนที่ระบุ
@@ -513,47 +591,10 @@ export class AdminService {
       .map((r) => r.roundId)
       .filter((id): id is number => typeof id === 'number' && id > 0);
 
-    const defects: Defect[] =
-      latestRoundIds.length > 0
-        ? await this.defectsRepo.find({
-            where: {
-              round: {
-                roundId: In(latestRoundIds),
-              },
-            },
-            relations: [
-              'round',
-              'round.job',
-              'subCategories',
-              'subCategories.category',
-              'updatedBy',
-            ],
-            select: {
-              defectId: true,
-              status: true,
-              severity: true,
-              round: {
-                roundId: true,
-                job: { jobId: true },
-              },
-              subCategories: {
-                subCategoryId: true,
-                name: true,
-                nameEn: true,
-                category: {
-                  categoryId: true,
-                  name: true,
-                  nameEn: true,
-                },
-              },
-              updatedBy: {
-                contractorId: true,
-                fullName: true,
-                companyName: true,
-              },
-            },
-          })
-        : [];
+    const defects = await this.findDefectsOfRounds(latestRoundIds);
+    const jobIdByRound = new Map(
+      [...latestRoundMap].map(([jobId, round]) => [round.roundId, jobId]),
+    );
 
     let totalDefects = 0;
     let totalVerified = 0;
@@ -604,7 +645,7 @@ export class AdminService {
     ];
 
     for (const defect of defects) {
-      const jobId = defect.round?.job?.jobId;
+      const jobId = jobIdByRound.get(defect.roundId);
       if (!jobId) continue;
 
       totalDefects++;
@@ -631,8 +672,7 @@ export class AdminService {
           verified: 0,
           majorCount: 0,
           minorCount: 0,
-          contractorName:
-            defect.updatedBy?.companyName ?? defect.updatedBy?.fullName ?? null,
+          contractorName: defect.contractorName,
         });
       }
 
