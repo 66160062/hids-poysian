@@ -803,7 +803,7 @@ async function loadOverview(jobId: number) {
   rounds.value = roundsRes.data;
   activityLogs.value = activityLogsRes.data;
 
-  await fetchSummary(jobId, linkToken.value);
+  await fetchSummary(rounds.value, linkToken.value);
 }
 </script>
 

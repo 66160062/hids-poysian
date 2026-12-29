@@ -79,7 +79,7 @@ export async function reverseGeocode(coord: Coordinate): Promise<ThaiAddress | n
 
   let best: ThaiAddress | null = null;
   let bestScore = 0;
-  for (const item of useThaiAddress().addresses) {
+  for (const item of await useThaiAddress().loadAddresses()) {
     if (!names.has(item.province)) continue;
     const amphoeHit = names.has(item.amphoe);
     const districtHit = names.has(item.district);
