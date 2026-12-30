@@ -5,12 +5,14 @@ import {
   CreateDateColumn,
   UpdateDateColumn,
   ManyToOne,
+  Index,
   JoinColumn,
 } from 'typeorm';
 import { InspectionJob } from 'src/inspection-jobs/entities/inspection-job.entity';
 import { Floor } from 'src/floor/entities/floor.entity';
 
 @Entity('house_plans')
+@Index('IDX_house_plans_job', ['job'])
 export class HousePlan {
   @PrimaryGeneratedColumn()
   planId!: number;

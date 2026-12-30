@@ -55,8 +55,8 @@ hids-poysian/
 
 ### สิ่งที่ต้องมีก่อน
 
-- Node.js (แนะนำ v20 ขึ้นไป)
-- PostgreSQL (ฐานข้อมูลหลัก)
+- Node.js เวอร์ชันตามไฟล์ `.nvmrc`
+- PostgreSQL (ฐานข้อมูลหลัก) — ถ้ามี Docker ใช้ `docker compose up -d` ที่ root ได้เลย (ดู `compose.yaml`)
 - บัญชี Supabase (สำหรับ Storage เก็บรูปภาพ)
 - SMTP server (สำหรับส่งอีเมล เช่น แจ้งเตือน/รีเซ็ตรหัสผ่าน)
 - API key ของ Groq และ/หรือ Gemini (ถ้าต้องการใช้ฟีเจอร์ AI summary)
@@ -68,29 +68,7 @@ cd backend
 npm install
 ```
 
-สร้างไฟล์ `.env` ในโฟลเดอร์ `backend/` โดยกำหนดค่าตัวแปรดังนี้:
-
-```
-DB_HOST=
-DB_PORT=
-DB_USERNAME=
-DB_PASSWORD=
-DB_DATABASE=
-
-SUPABASE_URL=
-SUPABASE_SERVICE_ROLE_KEY=
-
-JWT_SECRET=
-
-SMTP_HOST=
-SMTP_PORT=
-SMTP_SECURE=
-SMTP_USER=
-SMTP_PASS=
-
-GROQ_API_KEY=
-GEMINI_API_KEY=
-```
+คัดลอก `backend/.env.example` เป็น `backend/.env` แล้วเติมค่า ไฟล์ตัวอย่างอธิบายตัวแปรทุกตัว ถ้าตัวแปรที่จำเป็นขาดหรือผิดรูปแบบ backend จะไม่เริ่มทำงาน และบอกชื่อตัวแปรที่ต้องแก้ทั้งหมดในครั้งเดียว
 
 รันเซิร์ฟเวอร์:
 
@@ -105,12 +83,32 @@ API จะรันที่ `http://localhost:3000` และมี Swagger doc
 
 ```bash
 npm run test           # unit tests
-npm run test:e2e       # e2e tests
+npm run test:e2e       # e2e tests (ต้องมี Postgres จาก `docker compose up -d` ที่ root)
 npm run test:cov       # test coverage
-npm run lint           # eslint --fix
+npm run lint           # eslint (ไม่แก้ไฟล์ ใช้ lint:fix ถ้าต้องการแก้อัตโนมัติ)
+npm run admin:create -- --email=<email> --name=<ชื่อ>   # สร้าง super admin คนแรก (ต้อง build ก่อน และส่งรหัสผ่านทาง ADMIN_PASSWORD)
+npm run reports:sweep         # สร้าง PDF ที่ล้าหลังข้อมูลครั้งละไม่เกิน 3 รอบแล้วจบ (ใช้กับ scheduler คู่กับ DISABLE_REPORT_SWEEP=true)
 npm run migrate:house-plans   # สคริปต์ migrate ข้อมูลผังบ้าน
 npm run eval:ai-summary       # ประเมินผล AI summary
 ```
+
+#### Schema ของฐานข้อมูล
+
+ทุก environment สร้าง schema จาก migration ชุดเดียวกันใน `backend/src/database/migrations/` และ backend รัน migration ที่ค้างให้ตอนเริ่มทำงาน ฐานข้อมูลเปล่าจึงใช้ได้ทันที
+
+ถ้าแก้ entity ต้องเพิ่ม migration ด้วย ตั้ง `DB_SYNCHRONIZE=true` ได้เฉพาะตอนทดลองกับฐานข้อมูลในเครื่องตัวเอง ห้ามใช้กับฐานข้อมูลที่ใช้ร่วมกัน
+
+#### Build, release และ run
+
+ทั้งสามขั้นแยกกันได้ และใช้ไฟล์ที่ build ชุดเดียวกัน:
+
+```bash
+npm run build               # build: สร้าง dist/
+npm run migration:run:prod  # release: อัปเดต schema จาก dist/
+npm run start:prod          # run: ตั้ง DB_MIGRATIONS_RUN=false ถ้ารัน migration ในขั้น release แล้ว
+```
+
+ถ้าไม่มีขั้น release backend จะรัน migration ที่ค้างให้ตอนเริ่มทำงาน log ตอนเริ่มทำงานบอก commit ของ release ที่กำลังรัน
 
 ### 2) Frontend (Vue 3 + Quasar)
 
@@ -124,6 +122,8 @@ npm install
 ```
 # URL ของ backend ที่ frontend จะเรียกใช้งาน
 VITE_API_URL=http://localhost:3000
+# รูปที่รายงานใช้แทนจุดที่ไม่มีรูป ถ้าไม่ตั้งจะใช้รูปใน Supabase ของ production
+VITE_UNKNOWN_DEFECT_IMAGE_URL=
 ```
 
 รันแอปในโหมดพัฒนา:
@@ -138,6 +138,17 @@ npm run dev          # หรือ quasar dev
 npm run build     # build สำหรับ production (quasar build)
 npm run lint      # ตรวจสอบโค้ดด้วย eslint
 npm run format    # จัดรูปแบบโค้ดด้วย prettier
+```
+
+## ทดสอบผ่านเบราว์เซอร์
+
+ชุดทดสอบนี้เปิดแอปจริงใน Chromium คู่กับ backend ที่ build แล้ว Supabase Storage และ SMTP เป็นตัวจำลอง จึงไม่แตะระบบจริง รันจาก root:
+
+```bash
+docker compose up -d              # Postgres สำหรับทดสอบ (port 55432)
+npx playwright install chromium   # ครั้งแรกครั้งเดียว
+npm run build:e2e
+npm run test:e2e
 ```
 
 ## License

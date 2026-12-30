@@ -1,3 +1,5 @@
+import { InspectionRound } from 'src/inspection-rounds/entities/inspection-round.entity';
+import { ROUND_LIST_COLUMNS } from 'src/inspection-rounds/round-list-columns';
 import {
   ConflictException,
   ForbiddenException,
@@ -15,6 +17,15 @@ import { HouseType } from 'src/house-types/entities/house-type.entity';
 import { Contractor } from 'src/contractor/entities/contractor.entity';
 import { InspectionJobStatus } from './enums/inspection-job-status.enum';
 import { Branch } from 'src/branches/entities/branch.entity';
+
+const findLatestRound = (
+  rounds: InspectionRound[] | undefined,
+): InspectionRound | undefined =>
+  [...(rounds ?? [])].sort(
+    (a, b) =>
+      (b.roundNumber ?? 0) - (a.roundNumber ?? 0) ||
+      (b.roundId ?? 0) - (a.roundId ?? 0),
+  )[0];
 
 @Injectable()
 export class InspectionJobsService {
@@ -149,7 +160,8 @@ export class InspectionJobsService {
       .leftJoinAndSelect('job.houseType', 'houseType')
       .leftJoinAndSelect('job.contractor', 'contractor')
       .leftJoinAndSelect('job.branch', 'branch')
-      .leftJoinAndSelect('job.rounds', 'rounds');
+      .leftJoin('job.rounds', 'rounds')
+      .addSelect(ROUND_LIST_COLUMNS.map((column) => `rounds.${column}`));
 
     if (status && (status as string) !== 'all') {
       query.andWhere('job.status = :status', { status });
@@ -209,12 +221,11 @@ export class InspectionJobsService {
 
     // Fetch defect stats across ALL rounds (informational contractorProgress)
     // and open defects in the latest round (for isReadyForRound2)
-    const enrichedData = await Promise.all(
-      data.map(async (job) => ({
-        ...job,
-        ...(await this.computeRoundProgress(job)),
-      })),
-    );
+    const progress = await this.computeRoundProgress(data);
+    const enrichedData = data.map((job, index) => ({
+      ...job,
+      ...progress[index],
+    }));
 
     return {
       data: enrichedData,
@@ -242,10 +253,8 @@ export class InspectionJobsService {
     });
     if (!job) throw new NotFoundException(`ไม่พบงานตรวจ ID ${id}`);
 
-    return {
-      ...job,
-      ...(await this.computeRoundProgress(job)),
-    };
+    const [progress] = await this.computeRoundProgress([job]);
+    return { ...job, ...progress };
   }
 
   /**
@@ -253,47 +262,57 @@ export class InspectionJobsService {
    * โดยไม่ผูก isReadyForRound2 กับเกณฑ์การซ่อมของผู้รับเหมา (50%) อีกต่อไป:
    * พร้อมเปิดรอบถัดไปเมื่องานยังไม่ Completed, รอบล่าสุดเป็น APPROVED และยังมี defect ที่ยังไม่ verified
    */
-  private async computeRoundProgress(job: InspectionJob): Promise<{
-    contractorProgress: number;
-    isReadyForRound2: boolean;
-  }> {
-    if (!job.rounds || job.rounds.length === 0) {
-      return { contractorProgress: 0, isReadyForRound2: false };
-    }
-
-    const latestRound = [...job.rounds].sort(
-      (a, b) =>
-        (b.roundNumber ?? 0) - (a.roundNumber ?? 0) ||
-        (b.roundId ?? 0) - (a.roundId ?? 0),
-    )[0];
-
-    const result = await this.dataSource.query(
-      `SELECT
-        COUNT(*) as total,
-        SUM(CASE WHEN d.status IN ('repaired', 'verified') THEN 1 ELSE 0 END) as repaired,
-        SUM(CASE WHEN d.round_id = $2 AND d.status <> 'verified' THEN 1 ELSE 0 END) as latest_open
-       FROM defect d
-       INNER JOIN inspection_round r ON d.round_id = r.round_id
-       WHERE r.job_id = $1`,
-      [job.jobId, latestRound.roundId],
+  private async computeRoundProgress(jobs: InspectionJob[]): Promise<
+    {
+      contractorProgress: number;
+      isReadyForRound2: boolean;
+    }[]
+  > {
+    const latestRounds = jobs.map((job) => findLatestRound(job.rounds));
+    const latestRoundIds = latestRounds.flatMap((round) =>
+      round ? [round.roundId] : [],
+    );
+    const rows: {
+      latest_round_id: number;
+      total: string;
+      repaired: string;
+      latest_open: string;
+    }[] = latestRoundIds.length
+      ? await this.dataSource.query(
+          `SELECT
+            latest.round_id AS latest_round_id,
+            COUNT(*) AS total,
+            COUNT(*) FILTER (WHERE d.status IN ('repaired', 'verified')) AS repaired,
+            COUNT(*) FILTER (WHERE d.round_id = latest.round_id AND d.status <> 'verified') AS latest_open
+           FROM inspection_round latest
+           INNER JOIN inspection_round r ON r.job_id = latest.job_id
+           INNER JOIN defect d ON d.round_id = r.round_id
+           WHERE latest.round_id = ANY($1)
+           GROUP BY latest.round_id`,
+          [latestRoundIds],
+        )
+      : [];
+    const countsByRound = new Map(
+      rows.map((row) => [Number(row.latest_round_id), row]),
     );
 
-    const totalDefects = Number(result[0]?.total) || 0;
-    const repairedDefects = Number(result[0]?.repaired) || 0;
-    const latestOpenDefects = Number(result[0]?.latest_open) || 0;
-
-    const contractorProgress =
-      totalDefects > 0 ? (repairedDefects / totalDefects) * 100 : 100;
-
-    const isReadyForRound2 =
-      job.status !== InspectionJobStatus.Completed &&
-      latestRound.status === 'APPROVED' &&
-      latestOpenDefects > 0;
-
-    return {
-      contractorProgress,
-      isReadyForRound2,
-    };
+    return jobs.map((job, index) => {
+      const latestRound = latestRounds[index];
+      if (!latestRound) {
+        return { contractorProgress: 0, isReadyForRound2: false };
+      }
+      // A job without defects has no row here.
+      const counts = countsByRound.get(latestRound.roundId);
+      return {
+        contractorProgress: counts
+          ? (Number(counts.repaired) / Number(counts.total)) * 100
+          : 100,
+        isReadyForRound2:
+          job.status !== InspectionJobStatus.Completed &&
+          latestRound.status === 'APPROVED' &&
+          Number(counts?.latest_open ?? 0) > 0,
+      };
+    });
   }
 
   async update(id: number, updateInspectionJobDto: UpdateInspectionJobDto) {

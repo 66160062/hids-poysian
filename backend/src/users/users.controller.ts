@@ -26,7 +26,7 @@ import {
   ApiOperation,
 } from '@nestjs/swagger';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { memoryStorage } from 'multer';
+import { IMAGE_UPLOAD_OPTIONS } from 'src/common/uploads/image-upload.options';
 import { StorageService } from 'src/storage/storage.service';
 
 interface JwtUser {
@@ -49,7 +49,7 @@ export class UsersController {
   @ApiOperation({ summary: 'สร้างผู้ใช้งานใหม่' })
   @ApiConsumes('multipart/form-data')
   @ApiBody({ description: 'ข้อมูลผู้ใช้งาน', type: CreateUserDto })
-  @UseInterceptors(FileInterceptor('imageUrl', { storage: memoryStorage() }))
+  @UseInterceptors(FileInterceptor('imageUrl', IMAGE_UPLOAD_OPTIONS))
   async create(
     @Req() req: Request & { user: JwtUser },
     @UploadedFile() file: Express.Multer.File,
@@ -109,7 +109,7 @@ export class UsersController {
   @ApiOperation({ summary: 'อัปเดตข้อมูลผู้ใช้งาน' })
   @ApiConsumes('multipart/form-data')
   @ApiBody({ description: 'ข้อมูลที่ต้องการแก้ไข', type: UpdateUserDto })
-  @UseInterceptors(FileInterceptor('imageUrl', { storage: memoryStorage() }))
+  @UseInterceptors(FileInterceptor('imageUrl', IMAGE_UPLOAD_OPTIONS))
   async update(
     @Req() req: Request & { user: JwtUser },
     @Param('id', ParseIntPipe) id: number,

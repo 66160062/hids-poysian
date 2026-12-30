@@ -5,8 +5,22 @@
 .detail-card {
   width: 100%;
   max-width: 480px;
+  min-width: 0;
   min-height: 100vh;
   box-sizing: border-box;
+  overflow-x: hidden;
+}
+.detail-body {
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 16px calc(24px + var(--safe-bottom, 0px));
+}
+.detail-info-text {
+  font-size: 13px;
+  font-weight: 500;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 @media (min-width: 768px) {
   .detail-card {
@@ -50,9 +64,12 @@
 
 .house-img-frame {
   position: relative;
+  width: 100%;
+  max-width: 100%;
   height: 250px;
   border-radius: 12px;
   overflow: hidden;
+  contain: layout paint;
 }
 .house-img-bg {
   position: absolute;

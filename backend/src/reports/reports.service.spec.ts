@@ -1,7 +1,11 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { JwtService } from '@nestjs/jwt';
-import { ReportsService, SWEEP_INTERVAL_MS } from './reports.service';
+import {
+  RECOVERY_RECHECK_MS,
+  ReportsService,
+  SWEEP_INTERVAL_MS,
+} from './reports.service';
 import { InspectionRound } from 'src/inspection-rounds/entities/inspection-round.entity';
 import { Defect } from 'src/defects/entities/defect.entity';
 import { InspectionSummaryItem } from 'src/inspection-summary-items/entities/inspection-summary-item.entity';
@@ -54,8 +58,8 @@ describe('ReportsService', () => {
     find: jest.Mock;
     findOne: jest.Mock;
     findOneBy: jest.Mock;
-    findOneByOrFail: jest.Mock;
     save: jest.Mock;
+    update: jest.Mock;
   };
   let defectRepo: { find: jest.Mock };
   let summaryItemRepo: { find: jest.Mock };
@@ -75,8 +79,8 @@ describe('ReportsService', () => {
       find: jest.fn().mockResolvedValue([]),
       findOne: jest.fn().mockResolvedValue(null),
       findOneBy: jest.fn(),
-      findOneByOrFail: jest.fn(),
       save: jest.fn(),
+      update: jest.fn().mockResolvedValue({ affected: 1 }),
     };
     defectRepo = { find: jest.fn().mockResolvedValue([]) };
     summaryItemRepo = { find: jest.fn().mockResolvedValue([]) };
@@ -125,6 +129,7 @@ describe('ReportsService', () => {
   afterEach(async () => {
     // เก็บกวาด debounce timer / browser ที่ test อาจทิ้งค้าง ไม่ให้รั่วข้าม test
     await service.onModuleDestroy();
+    await service.beforeApplicationShutdown();
     jest.restoreAllMocks();
     jest.clearAllMocks();
   });
@@ -279,15 +284,14 @@ describe('ReportsService', () => {
       const page = createMockPage();
       launchMock.mockResolvedValue(createMockBrowser(page));
       roundRepo.findOneBy.mockResolvedValue({ roundId: 1 });
-      roundRepo.findOneByOrFail.mockResolvedValue({ roundId: 1 });
 
       regenerateSpy.mockRestore();
       await service.regenerateIfChanged(1);
       regenerateSpy = jest
         .spyOn(service, 'regenerateIfChanged')
         .mockResolvedValue(null);
-      const [[saved]] = roundRepo.save.mock.calls as [
-        [Partial<InspectionRound>],
+      const [[, saved]] = roundRepo.update.mock.calls as [
+        [unknown, Partial<InspectionRound>],
       ];
       roundRepo.findOneBy.mockResolvedValue(saved);
       await expect(service.getCachedReportUrl(1)).resolves.toMatchObject({
@@ -317,15 +321,14 @@ describe('ReportsService', () => {
         const page = createMockPage();
         launchMock.mockResolvedValue(createMockBrowser(page));
         roundRepo.findOneBy.mockResolvedValue({ roundId: 1 });
-        roundRepo.findOneByOrFail.mockResolvedValue({ roundId: 1 });
 
         regenerateSpy.mockRestore();
         await service.regenerateIfChanged(1);
         regenerateSpy = jest
           .spyOn(service, 'regenerateIfChanged')
           .mockResolvedValue(null);
-        const [[saved]] = roundRepo.save.mock.calls as [
-          [Partial<InspectionRound>],
+        const [[, saved]] = roundRepo.update.mock.calls as [
+          [unknown, Partial<InspectionRound>],
         ];
         roundRepo.findOneBy.mockResolvedValue(saved);
         await expect(service.getCachedReportUrl(1)).resolves.toMatchObject({
@@ -440,8 +443,6 @@ describe('ReportsService', () => {
         lastPdfGeneratedAt: new Date('2026-01-01T00:00:00Z'),
         lastPdfHash: 'stale-hash',
       });
-      roundRepo.findOneByOrFail.mockResolvedValue({ roundId: 1 });
-      roundRepo.save.mockImplementation((value: unknown) => value);
 
       const firstRender = service.regenerateIfChanged(1);
       await new Promise((r) => setImmediate(r));
@@ -544,7 +545,7 @@ describe('ReportsService', () => {
 
       expect(result).toBe('https://example.com/reports/approved.pdf');
       expect(launchMock).not.toHaveBeenCalled();
-      expect(roundRepo.save).not.toHaveBeenCalled();
+      expect(roundRepo.update).not.toHaveBeenCalled();
     });
 
     // ข้อยกเว้นเดียว: อีเมลอนุมัติ ซึ่งทำงานหลังรอบเป็น APPROVED แล้วและเป็นคนสร้างไฟล์ฉบับที่ลูกค้าได้รับ
@@ -559,8 +560,6 @@ describe('ReportsService', () => {
         lastPdfHash: 'hash-from-before-the-approval',
         lastPdfUrl: null,
       });
-      roundRepo.findOneByOrFail.mockResolvedValue({ roundId: 1 });
-      roundRepo.save.mockImplementation((value: unknown) => value);
       launchMock.mockResolvedValue(createMockBrowser(createMockPage()));
 
       await expect(
@@ -578,15 +577,6 @@ describe('ReportsService', () => {
         lastPdfHash: 'stale-hash',
         lastPdfUrl: 'https://example.com/reports/old.pdf',
       });
-      // จำลองค่าที่ AiSummaryService เพิ่งอัปเดตไว้แยกต่างหากใน DB ระหว่างทาง
-      roundRepo.findOneByOrFail.mockResolvedValue({
-        roundId: 1,
-        roundNumber: 1,
-        lastPdfHash: 'stale-hash',
-        lastPdfUrl: 'https://example.com/reports/old.pdf',
-        aiSummaryText: 'สรุปล่าสุดจาก AI',
-      });
-      roundRepo.save.mockImplementation((value: unknown) => value);
 
       const mockPage = createMockPage();
       const mockBrowser = createMockBrowser(mockPage);
@@ -603,17 +593,46 @@ describe('ReportsService', () => {
         1,
         expect.objectContaining({ type: 'report_pdf_updated' }),
       );
-      // เซฟครั้งเดียวหลัง render สำเร็จ และต้องเซฟจาก object ที่ fetch ใหม่หลัง AI summary
-      // ไม่ใช่ object เก่าตั้งแต่ต้นฟังก์ชัน ไม่งั้นค่า AI summary ที่เพิ่งอัปเดตจะถูกเขียนทับ
-      expect(roundRepo.save).toHaveBeenCalledTimes(1);
-      expect(roundRepo.save).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          aiSummaryText: 'สรุปล่าสุดจาก AI',
-          lastPdfUrl: 'https://example.com/reports/new.pdf',
-          lastPdfHash: expect.any(String) as unknown,
-          lastPdfGeneratedAt: expect.any(Date) as unknown,
-        }),
+      // เซฟครั้งเดียวหลัง render สำเร็จ และเขียนเฉพาะ column ของ PDF เท่านั้น
+      // ไม่งั้นค่า AI summary ที่ AiSummaryService เพิ่งอัปเดตระหว่างทางจะถูกเขียนทับ
+      expect(roundRepo.save).not.toHaveBeenCalled();
+      expect(roundRepo.update).toHaveBeenCalledTimes(1);
+      expect(roundRepo.update).toHaveBeenCalledWith(expect.anything(), {
+        lastPdfUrl: 'https://example.com/reports/new.pdf',
+        lastPdfHash: expect.any(String) as unknown,
+        lastPdfGeneratedAt: expect.any(Date) as unknown,
+      });
+    });
+
+    // inFlight กันงานซ้อนได้แค่ใน process เดียว สอง instance จึง render รอบเดียวกันพร้อมกันได้
+    it('keeps the pdf of the instance that saved first and removes its own', async () => {
+      defectRepo.find.mockResolvedValue([
+        { defectId: 1, updatedAt: new Date('2026-01-01T00:00:00Z') },
+      ]);
+      roundRepo.findOneBy
+        .mockResolvedValueOnce({
+          roundId: 1,
+          roundNumber: 1,
+          lastPdfHash: 'stale-hash',
+          lastPdfUrl: 'https://example.com/reports/old.pdf',
+        })
+        .mockResolvedValue({
+          roundId: 1,
+          lastPdfUrl: 'https://example.com/reports/other-instance.pdf',
+        });
+      roundRepo.update.mockResolvedValue({ affected: 0 });
+      launchMock.mockResolvedValue(createMockBrowser(createMockPage()));
+
+      const url = await service.regenerateIfChanged(1);
+
+      expect(roundRepo.update).toHaveBeenCalledWith(
+        { roundId: 1, lastPdfUrl: 'https://example.com/reports/old.pdf' },
+        expect.anything(),
       );
+      expect(url).toBe('https://example.com/reports/other-instance.pdf');
+      expect(storageService.deleteFile.mock.calls).toEqual([
+        ['https://example.com/reports/new.pdf'],
+      ]);
     });
 
     it('stamps the pdf through the print url instead of writing to the db first', async () => {
@@ -626,8 +645,6 @@ describe('ReportsService', () => {
         lastPdfHash: 'stale-hash',
         lastPdfUrl: null,
       });
-      roundRepo.findOneByOrFail.mockResolvedValue({ roundId: 1 });
-      roundRepo.save.mockImplementation((value: unknown) => value);
 
       const mockPage = createMockPage();
       launchMock.mockResolvedValue(createMockBrowser(mockPage));
@@ -647,7 +664,7 @@ describe('ReportsService', () => {
       );
     });
 
-    it('warms defect/summary thumbs at 720px and cover/plan thumbs at 1200px and injects __REPORT_THUMB_MAP__', async () => {
+    it('warms every report photo at 1200px and injects __REPORT_THUMB_MAP__', async () => {
       const defectImg =
         'https://project.supabase.co/storage/v1/object/public/hids-uploads/defects/d1.webp';
       const summaryImg =
@@ -685,8 +702,6 @@ describe('ReportsService', () => {
         lastPdfHash: 'stale-hash',
         lastPdfUrl: null,
       });
-      roundRepo.findOneByOrFail.mockResolvedValue({ roundId: 1 });
-      roundRepo.save.mockImplementation((value: unknown) => value);
       storageService.ensureThumbnail.mockImplementation(
         (url: string, width: number) =>
           Promise.resolve(`${url}?thumb=${width}`),
@@ -699,11 +714,11 @@ describe('ReportsService', () => {
 
       expect(storageService.ensureThumbnail).toHaveBeenCalledWith(
         defectImg,
-        720,
+        1200,
       );
       expect(storageService.ensureThumbnail).toHaveBeenCalledWith(
         summaryImg,
-        720,
+        1200,
       );
       expect(storageService.ensureThumbnail).toHaveBeenCalledWith(
         coverImg,
@@ -717,8 +732,8 @@ describe('ReportsService', () => {
         expect.any(Function),
         'system-token',
         {
-          [defectImg]: `${defectImg}?thumb=720`,
-          [summaryImg]: `${summaryImg}?thumb=720`,
+          [defectImg]: `${defectImg}?thumb=1200`,
+          [summaryImg]: `${summaryImg}?thumb=1200`,
           [coverImg]: `${coverImg}?thumb=1200`,
           [planImg]: `${planImg}?thumb=1200`,
         },
@@ -740,8 +755,6 @@ describe('ReportsService', () => {
         lastPdfHash: 'stale-hash',
         lastPdfUrl: null,
       });
-      roundRepo.findOneByOrFail.mockResolvedValue({ roundId: 1 });
-      roundRepo.save.mockImplementation((value: unknown) => value);
       storageService.ensureThumbnail.mockResolvedValue(legacyImg);
 
       const mockPage = createMockPage();
@@ -766,8 +779,6 @@ describe('ReportsService', () => {
         lastPdfHash: 'stale-hash',
         lastPdfHashEn: 'stale-hash',
       });
-      roundRepo.findOneByOrFail.mockResolvedValue({ roundId: 1 });
-      roundRepo.save.mockImplementation((value: unknown) => value);
       launchMock.mockResolvedValue(createMockBrowser(createMockPage()));
 
       await service.regenerateIfChanged(1, 'th-TH');
@@ -792,13 +803,12 @@ describe('ReportsService', () => {
         roundNumber: 1,
         lastPdfHashEn: 'stale-hash',
       });
-      roundRepo.findOneByOrFail.mockResolvedValue({ roundId: 1 });
-      roundRepo.save.mockImplementation((value: unknown) => value);
       launchMock.mockResolvedValue(createMockBrowser(createMockPage()));
 
       await service.regenerateIfChanged(1, 'en-US');
 
-      expect(roundRepo.save).toHaveBeenCalledWith(
+      expect(roundRepo.update).toHaveBeenCalledWith(
+        expect.anything(),
         expect.objectContaining({
           lastPdfUrlEn: 'https://example.com/reports/new.pdf',
         }),
@@ -815,7 +825,6 @@ describe('ReportsService', () => {
         lastPdfHash: 'stale-hash',
         lastPdfUrl: 'https://example.com/reports/old.pdf',
       });
-      roundRepo.save.mockImplementation((value: unknown) => value);
 
       const mockPage = createMockPage();
       mockPage.goto.mockRejectedValue(new Error('navigation timeout'));
@@ -824,7 +833,7 @@ describe('ReportsService', () => {
       await expect(service.regenerateIfChanged(1)).rejects.toThrow(
         'navigation timeout',
       );
-      expect(roundRepo.save).not.toHaveBeenCalled();
+      expect(roundRepo.update).not.toHaveBeenCalled();
       expect(storageService.deleteFile).not.toHaveBeenCalled();
       expect(mockPage.close).toHaveBeenCalled();
     });
@@ -840,7 +849,6 @@ describe('ReportsService', () => {
         lastPdfHash: 'stale-hash',
         lastPdfUrl: 'https://example.com/reports/old.pdf',
       });
-      roundRepo.save.mockImplementation((value: unknown) => value);
 
       const mockPage = createMockPage();
       mockPage.$eval.mockResolvedValue('Request failed with status code 500');
@@ -850,7 +858,7 @@ describe('ReportsService', () => {
         'Request failed with status code 500',
       );
       expect(mockPage.pdf).not.toHaveBeenCalled();
-      expect(roundRepo.save).not.toHaveBeenCalled();
+      expect(roundRepo.update).not.toHaveBeenCalled();
     });
 
     // ถ้าไม่กันซ้อน ทั้งสองฝั่งจะ upload คนละไฟล์แล้วเซฟทับกัน เหลือไฟล์ขยะค้างใน storage
@@ -864,8 +872,6 @@ describe('ReportsService', () => {
         lastPdfHash: 'stale-hash',
         lastPdfUrl: null,
       });
-      roundRepo.findOneByOrFail.mockResolvedValue({ roundId: 1 });
-      roundRepo.save.mockImplementation((value: unknown) => value);
 
       const mockPage = createMockPage();
       const mockBrowser = createMockBrowser(mockPage);
@@ -879,6 +885,90 @@ describe('ReportsService', () => {
       expect(first).toBe(second);
       expect(mockBrowser.newPage).toHaveBeenCalledTimes(1);
       expect(storageService.uploadPdf).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('renders of different rounds', () => {
+    it('run one at a time, and a failed one does not block the next', async () => {
+      defectRepo.find.mockResolvedValue([]);
+      roundRepo.findOneBy.mockImplementation(
+        ({ roundId }: { roundId: number }) =>
+          Promise.resolve({
+            roundId,
+            roundNumber: 1,
+            lastPdfHash: 'stale-hash',
+            lastPdfUrl: null,
+          }),
+      );
+      let openPages = 0;
+      let mostOpenPages = 0;
+      const browser = {
+        connected: true,
+        close: jest.fn(),
+        newPage: jest.fn().mockImplementation(() => {
+          openPages += 1;
+          mostOpenPages = Math.max(mostOpenPages, openPages);
+          const page = createMockPage();
+          page.close.mockImplementation(() => {
+            openPages -= 1;
+            return Promise.resolve();
+          });
+          if (browser.newPage.mock.calls.length === 1) {
+            page.goto.mockRejectedValue(new Error('page crashed'));
+          }
+          return Promise.resolve(page);
+        }),
+      };
+      launchMock.mockResolvedValue(browser);
+
+      const results = await Promise.allSettled(
+        [1, 2, 3].map((roundId) => service.regenerateIfChanged(roundId)),
+      );
+
+      expect(results.map(({ status }) => status)).toEqual([
+        'rejected',
+        'fulfilled',
+        'fulfilled',
+      ]);
+      expect(mostOpenPages).toBe(1);
+    });
+
+    it('do not hold up the PDF of an approval email', async () => {
+      defectRepo.find.mockResolvedValue([]);
+      roundRepo.findOneBy.mockImplementation(
+        ({ roundId }: { roundId: number }) =>
+          Promise.resolve({ roundId, roundNumber: 1, lastPdfUrl: null }),
+      );
+      const stuckPage = createMockPage();
+      let release!: () => void;
+      stuckPage.goto.mockReturnValue(
+        new Promise<void>((done) => (release = done)),
+      );
+      const browser = createMockBrowser(createMockPage());
+      browser.newPage.mockResolvedValueOnce(stuckPage);
+      launchMock.mockResolvedValue(browser);
+
+      const queued = service.regenerateIfChanged(1);
+      while (!stuckPage.goto.mock.calls.length) await Promise.resolve();
+
+      await expect(
+        service.regenerateIfChanged(2, 'th-TH', { allowApproved: true }),
+      ).resolves.toBeTruthy();
+
+      release();
+      await queued;
+    });
+
+    it('do not open Chrome again after the shutdown closed it', async () => {
+      defectRepo.find.mockResolvedValue([]);
+      roundRepo.findOneBy.mockResolvedValue({ roundId: 1, roundNumber: 1 });
+      await service.beforeApplicationShutdown();
+      launchMock.mockClear();
+
+      await expect(service.regenerateIfChanged(1)).rejects.toThrow(
+        'shutting down',
+      );
+      expect(launchMock).not.toHaveBeenCalled();
     });
   });
 
@@ -914,6 +1004,90 @@ describe('ReportsService', () => {
         'lastPdfUrl',
         'status',
       ]);
+    });
+  });
+
+  // The restart itself is covered end to end in test/shutdown.restart-spec.ts.
+  describe('reports that another process left unfinished', () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('are rendered even when the other process stops after this one started', async () => {
+      const regenerate = jest
+        .spyOn(service, 'regenerateIfChanged')
+        .mockResolvedValue(null);
+      service.onApplicationBootstrap();
+      await jest.advanceTimersByTimeAsync(60_000);
+      expect(regenerate).not.toHaveBeenCalled();
+
+      roundRepo.find.mockResolvedValueOnce([{ roundId: 5 }]);
+      await jest.advanceTimersByTimeAsync(RECOVERY_RECHECK_MS);
+
+      expect(regenerate).toHaveBeenCalledTimes(1);
+      expect(regenerate).toHaveBeenCalledWith(5);
+    });
+
+    // A developer's backend can share the live database, and it renders through a localhost page.
+    it.each(['true', 'TRUE'])(
+      'are left alone when DISABLE_REPORT_SWEEP is %s',
+      async (flag) => {
+        process.env.DISABLE_REPORT_SWEEP = flag;
+        try {
+          const regenerate = jest
+            .spyOn(service, 'regenerateIfChanged')
+            .mockResolvedValue(null);
+          roundRepo.find.mockResolvedValue([{ roundId: 5 }]);
+
+          service.onModuleInit();
+          service.onApplicationBootstrap();
+          await jest.advanceTimersByTimeAsync(
+            SWEEP_INTERVAL_MS + RECOVERY_RECHECK_MS,
+          );
+
+          expect(roundRepo.find).not.toHaveBeenCalled();
+          expect(regenerate).not.toHaveBeenCalled();
+        } finally {
+          delete process.env.DISABLE_REPORT_SWEEP;
+        }
+      },
+    );
+
+    it('are not marked at shutdown when DISABLE_REPORT_SWEEP is true', async () => {
+      process.env.DISABLE_REPORT_SWEEP = 'true';
+      try {
+        service.scheduleRegeneration(5);
+
+        await service.onModuleDestroy();
+
+        expect(roundRepo.update).not.toHaveBeenCalled();
+      } finally {
+        delete process.env.DISABLE_REPORT_SWEEP;
+      }
+    });
+
+    it('are looked for twice after boot and then left to the hourly sweep', async () => {
+      service.onApplicationBootstrap();
+
+      await jest.advanceTimersByTimeAsync(24 * 60 * 60_000);
+
+      expect(roundRepo.find).toHaveBeenCalledTimes(2);
+    });
+
+    it('are not retried right away when they fail', async () => {
+      const regenerate = jest
+        .spyOn(service, 'regenerateIfChanged')
+        .mockRejectedValue(new Error('print page is down'));
+      roundRepo.find.mockResolvedValue([{ roundId: 5 }]);
+
+      service.onApplicationBootstrap();
+      await jest.advanceTimersByTimeAsync(RECOVERY_RECHECK_MS * 2);
+
+      expect(regenerate).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -1040,8 +1214,6 @@ describe('ReportsService', () => {
         lastPdfHash: 'stale-hash',
         lastPdfUrl: null,
       });
-      roundRepo.findOneByOrFail.mockResolvedValue({ roundId: 1 });
-      roundRepo.save.mockImplementation((value: unknown) => value);
 
       const firstRender = service.regenerateIfChanged(1);
       await new Promise((r) => setImmediate(r));

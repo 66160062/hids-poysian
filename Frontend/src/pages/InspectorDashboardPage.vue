@@ -72,7 +72,8 @@
 import { ref, computed, onMounted, onActivated } from 'vue';
 import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
-import { api } from 'src/boot/axios';
+import { api, DASHBOARD_TIMEOUT_MS } from 'src/boot/axios';
+import { isTransientServerError } from 'src/utils/authSession';
 import { useAuthStore } from 'src/stores/useAuth';
 import type { InspectionRound } from 'src/models';
 import PropertyCard from '../components/PropertyCard.vue';
@@ -180,8 +181,21 @@ async function fetchRounds(showLoading = true): Promise<void> {
     });
   }
   try {
-    const res = await api.get(endpoint);
-    const data = Array.isArray(res.data) ? res.data : [];
+    let res: { data: unknown } | null = null;
+    const maxAttempts = 2;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        res = await api.get(endpoint, { timeout: DASHBOARD_TIMEOUT_MS });
+        break;
+      } catch (err) {
+        if (attempt < maxAttempts && isTransientServerError(err)) {
+          await new Promise((resolve) => setTimeout(resolve, 2_000));
+          continue;
+        }
+        throw err;
+      }
+    }
+    const data = Array.isArray(res?.data) ? (res.data as InspectionRound[]) : [];
     rounds.value = data;
     setCache(cacheKey(endpoint), data);
 
@@ -193,7 +207,10 @@ async function fetchRounds(showLoading = true): Promise<void> {
     if (e instanceof Error) {
       console.error('fetchRounds error:', e.message);
     }
-    rounds.value = [];
+    // ไม่ล้างข้อมูลเดิมทิ้งถ้ามีข้อมูลจาก cache แสดงอยู่แล้ว
+    if (!cachedRounds) {
+      rounds.value = [];
+    }
   } finally {
     if (showSpinner) {
       loading.value = false;

@@ -9,4 +9,7 @@ CHANGELOG.md
 node_modules/
 */node_modules/
 
-docs
+docs/*
+!docs/12-factor-audit.md
+test-results/
+playwright-report/

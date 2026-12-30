@@ -82,5 +82,7 @@ export default {
   report: {
     filter: 'Filter',
     notePlaceholder: 'Notes...',
+    emptyTitle: 'No report summary yet',
+    emptyDescription: 'The inspection summary report will appear here once the team completes it.',
   },
 };

@@ -107,7 +107,7 @@
       >
         <div class="row no-wrap">
           <div class="defect-card-img">
-            <q-img :src="item.image" fit="cover" style="height: 100%; width: 100%" />
+            <q-img :src="thumbUrl(item.image, 600) ?? ''" loading="lazy" fit="cover" style="height: 100%; width: 100%" />
             <div class="img-caption">{{ item.location }}</div>
           </div>
           <div class="col defect-card-body">
@@ -294,6 +294,7 @@ import { useLinkAccess } from 'src/stores/useLinkAccess'
 import { useRoute, useRouter } from 'vue-router'
 import { useQuasar } from 'quasar'
 import { createIconSpinner } from 'src/composables/useIconSpinner'
+import { thumbUrl } from 'src/utils/thumb'
 
 const $q = useQuasar()
 const showPlanDialog = ref(false)

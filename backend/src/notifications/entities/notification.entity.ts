@@ -2,6 +2,7 @@ import {
   Column,
   CreateDateColumn,
   Entity,
+  Index,
   JoinColumn,
   ManyToOne,
   PrimaryGeneratedColumn,
@@ -16,6 +17,8 @@ export enum NotificationType {
 }
 
 @Entity('notification')
+@Index('IDX_notification_role_created', ['recipientRole', 'createdAt'])
+@Index('IDX_notification_user_created', ['recipientUser', 'createdAt'])
 export class Notification {
   @PrimaryGeneratedColumn()
   notificationId!: number;

@@ -4,20 +4,20 @@
       <!-- Loading State: แสดงผ่าน $q.loading แบบเต็มจอ (ดู onMounted) เว้นพื้นที่ไว้กันเลย์เอาต์กระโดด -->
       <div v-if="loading" style="min-height: 60vh"></div>
 
-      <div v-else-if="jobData" class="q-px-lg q-pb-md col column">
+      <div v-else-if="jobData" class="detail-body col column">
         <div class="house-img-frame q-mb-md q-mt-sm">
-          <q-img loading="eager" :src="houseImageSrc" fit="cover" height="100%" class="house-img-bg" />
-          <q-img loading="eager" :src="houseImageSrc" fit="contain" height="100%" class="house-img-fg" />
+          <q-img loading="eager" :src="houseImageSrc" :alt="pickLocalized(jobData.job.projectName, jobData.job.projectNameEn)" fit="cover" height="100%" class="house-img-bg" aria-hidden="true" />
+          <q-img loading="eager" :src="houseImageSrc" :alt="pickLocalized(jobData.job.projectName, jobData.job.projectNameEn)" fit="contain" height="100%" class="house-img-fg" />
         </div>
 
-        <div class="row items-center justify-between no-wrap q-mb-xs">
+        <div class="row items-center justify-between no-wrap q-mb-xs q-gutter-x-sm">
           <div
-            class="text-primary text-weight-bold ellipsis"
-            style="font-size: 20px"
+            class="text-primary text-weight-bold ellipsis col"
+            style="font-size: 20px; min-width: 0"
           >
             {{ t('inspector.detail.projectLabel') }} {{ pickLocalized(jobData.job.projectName, jobData.job.projectNameEn) }}
           </div>
-          <div class="row items-center q-gutter-x-sm">
+          <div class="row items-center no-wrap q-gutter-x-xs" style="flex-shrink: 0">
             <q-badge
               v-if="isDefect(jobData.job?.inspectionType)"
               color="primary"
@@ -38,38 +38,35 @@
           </div>
         </div>
 
-        <div class="row items-center justify-between no-wrap q-mb-sm">
-          <div class="column q-gutter-y-sm">
-            <div class="row items-center q-gutter-x-sm">
-              <q-icon name="place" color="primary" size="18px" />
+        <div class="row items-center justify-between no-wrap q-mb-sm q-gutter-x-sm">
+          <div class="column q-gutter-y-sm col" style="min-width: 0">
+            <div class="row items-start no-wrap q-gutter-x-sm">
+              <q-icon name="place" color="primary" size="18px" style="flex-shrink: 0; margin-top: 2px" />
               <span
-                class="text-dark"
-                style="font-size: 12px; font-weight: 500"
+                class="text-dark detail-info-text"
               >
                 : {{ formatThaiAddress(jobData.job.address ?? {}, { locale, includeHouse: true }) || '-' }}
               </span>
             </div>
-            <div class="row items-center q-gutter-x-sm">
-              <q-icon name="home" color="primary" size="18px" />
+            <div class="row items-start no-wrap q-gutter-x-sm">
+              <q-icon name="home" color="primary" size="18px" style="flex-shrink: 0; margin-top: 2px" />
               <span
-                class="text-dark"
-                style="font-size: 12px; font-weight: 500"
+                class="text-dark detail-info-text"
               >
                 : {{ pickLocalized(jobData.job.houseType?.name, jobData.job.houseType?.nameEn) || '-' }}
                 {{ jobData.job.address?.floor ? jobData.job.address.floor + ' ' + t('inspector.detail.floorUnit') : '' }}
               </span>
             </div>
-            <div class="row items-center q-gutter-x-sm">
-              <q-icon name="open_in_full" color="primary" size="18px" />
+            <div class="row items-start no-wrap q-gutter-x-sm">
+              <q-icon name="open_in_full" color="primary" size="18px" style="flex-shrink: 0; margin-top: 2px" />
               <span
-                class="text-dark"
-                style="font-size: 12px; font-weight: 500"
+                class="text-dark detail-info-text"
               >
                 : {{ jobData.job.usableArea || '-' }} {{ t('inspector.detail.areaUnit') }}
               </span>
             </div>
           </div>
-          <q-btn round outline color="primary" icon="location_on" size="md" @click="openGoogleMaps" />
+          <q-btn round outline color="primary" icon="location_on" size="md" style="flex-shrink: 0" aria-label="Open in Google Maps" @click="openGoogleMaps" />
         </div>
 
         <div class="row items-center no-wrap q-gutter-md q-mb-sm">
@@ -100,8 +97,8 @@
 
         <q-separator color="primary" style="opacity: 0.5; height: 1px" class="q-my-md" />
 
-        <div class="row items-center justify-between no-wrap q-mb-sm">
-          <div class="column q-gutter-y-sm">
+        <div class="row items-center justify-between no-wrap q-mb-sm q-gutter-x-sm">
+          <div class="column q-gutter-y-sm col" style="min-width: 0">
             <div class="row items-center q-gutter-x-sm text-grey-6">
               <q-icon name="person" size="14px" />
               <span class="text-caption">{{ t('inspector.detail.customerLabel') }}</span>
@@ -112,26 +109,20 @@
             >
               {{ jobData.job.customer?.fullName || t('inspector.detail.customerNameUnknown') }}
             </div>
-            <div class="row items-center q-gutter-x-sm">
-              <q-icon name="phone_in_talk" color="primary" size="18px" />
+            <div class="row items-start no-wrap q-gutter-x-sm">
+              <q-icon name="phone_in_talk" color="primary" size="18px" style="flex-shrink: 0; margin-top: 2px" />
               <span
-                class="text-dark"
-                style="font-size: 12px; font-weight: 500"
+                class="text-dark detail-info-text"
               >
-                : {{ jobData.job.customer?.phoneNumber || '-' }} 
-                | {{ jobData.job.customer?.phoneNumber2 || '' }}
-                | {{ jobData.job.customer?.phoneNumber3 || '' }} 
+                : {{ [jobData.job.customer?.phoneNumber, jobData.job.customer?.phoneNumber2, jobData.job.customer?.phoneNumber3].filter(Boolean).join(' | ') || '-' }}
               </span>
             </div>
-            <div class="row items-center q-gutter-x-sm">
-              <q-icon name="mail_outline" color="primary" size="18px" />
+            <div class="row items-start no-wrap q-gutter-x-sm">
+              <q-icon name="mail_outline" color="primary" size="18px" style="flex-shrink: 0; margin-top: 2px" />
               <span
-                class="text-dark"
-                style="font-size: 12px; font-weight: 500"
+                class="text-dark detail-info-text"
               >
-                : {{ jobData.job.customer?.email || '-' }}
-                | {{ jobData.job.customer?.email2 || '' }} 
-                | {{ jobData.job.customer?.email3 || '' }}
+                : {{ [jobData.job.customer?.email, jobData.job.customer?.email2, jobData.job.customer?.email3].filter(Boolean).join(' | ') || '-' }}
               </span>
             </div>
           </div>
@@ -141,7 +132,9 @@
             color="primary"
             icon="phone_in_talk"
             size="md"
+            style="flex-shrink: 0"
             tag="a"
+            :aria-label="t('inspector.detail.customerLabel')"
             :href="`tel:${jobData?.job?.customer?.phoneNumber}`"
             :disable="!jobData?.job?.customer?.phoneNumber"
           />
@@ -185,14 +178,14 @@
               {{ t('inspector.detail.reportTitle') }}
               <span class="text-primary">{{ t('inspector.detail.roundLabel', { round: jobData.roundNumber || 1 }) }}</span>
             </div>
-            <div class="text-primary" style="font-size: 11px">
+            <div class="text-primary" style="font-size: 12px">
               {{ formatDate(jobData.scheduledDate) }}
             </div>
           </div>
 
           <div
-            class="text-grey-6 q-mb-md"
-            style="font-size: 10px"
+            class="text-grey-7 q-mb-md"
+            style="font-size: 12px"
           >
             {{ t('inspector.detail.inspectorLabel', { name: jobData.teamMember?.inspector?.team?.teamName || t('inspector.detail.defaultTeamName') }) }}
           </div>

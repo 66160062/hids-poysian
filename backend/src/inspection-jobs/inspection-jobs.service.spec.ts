@@ -84,17 +84,16 @@ describe('InspectionJobsService', () => {
         rounds: [{ roundId: 101, roundNumber: 1, status: 'APPROVED' }],
       });
       dataSource.query.mockResolvedValue([
-        { total: '4', repaired: '0', latest_open: '4' },
+        { latest_round_id: 101, total: '4', repaired: '0', latest_open: '4' },
       ]);
 
       const result = await service.findOne(10);
 
       expect(result.contractorProgress).toBe(0);
       expect(result.isReadyForRound2).toBe(true);
-      expect(dataSource.query).toHaveBeenCalledWith(
-        expect.any(String),
-        [10, 101],
-      );
+      expect(dataSource.query).toHaveBeenCalledWith(expect.any(String), [
+        [101],
+      ]);
     });
 
     it('returns isReadyForRound2=false when latest round is not APPROVED even if contractorProgress >= 50%', async () => {
@@ -104,7 +103,7 @@ describe('InspectionJobsService', () => {
         rounds: [{ roundId: 101, roundNumber: 1, status: 'SUBMITTED' }],
       });
       dataSource.query.mockResolvedValue([
-        { total: '4', repaired: '3', latest_open: '4' },
+        { latest_round_id: 101, total: '4', repaired: '3', latest_open: '4' },
       ]);
 
       const result = await service.findOne(10);
@@ -120,7 +119,7 @@ describe('InspectionJobsService', () => {
         rounds: [{ roundId: 101, roundNumber: 1, status: 'APPROVED' }],
       });
       dataSource.query.mockResolvedValue([
-        { total: '4', repaired: '4', latest_open: '1' },
+        { latest_round_id: 101, total: '4', repaired: '4', latest_open: '1' },
       ]);
 
       const result = await service.findOne(10);
@@ -138,21 +137,21 @@ describe('InspectionJobsService', () => {
         ],
       });
       dataSource.query.mockResolvedValue([
-        { total: '6', repaired: '3', latest_open: '0' },
+        { latest_round_id: 102, total: '6', repaired: '3', latest_open: '0' },
       ]);
 
       const result = await service.findOne(10);
 
       expect(result.contractorProgress).toBe(50);
       expect(result.isReadyForRound2).toBe(false);
-      expect(dataSource.query).toHaveBeenCalledWith(
-        expect.any(String),
-        [10, 102],
-      );
+      expect(dataSource.query).toHaveBeenCalledWith(expect.any(String), [
+        [102],
+      ]);
     });
 
     it('computes isReadyForRound2 consistently in findAll without contractor progress', async () => {
       const qb = {
+        leftJoin: jest.fn().mockReturnThis(),
         leftJoinAndSelect: jest.fn().mockReturnThis(),
         andWhere: jest.fn().mockReturnThis(),
         addSelect: jest.fn().mockReturnThis(),
@@ -172,13 +171,18 @@ describe('InspectionJobsService', () => {
               status: 'Draft',
               rounds: [],
             },
+            {
+              jobId: 22,
+              status: 'Active',
+              rounds: [{ roundId: 221, roundNumber: 1, status: 'APPROVED' }],
+            },
           ],
-          2,
+          3,
         ]),
       };
       inspectionsRepo.createQueryBuilder.mockReturnValue(qb);
       dataSource.query.mockResolvedValueOnce([
-        { total: '3', repaired: '0', latest_open: '3' },
+        { latest_round_id: 201, total: '3', repaired: '0', latest_open: '3' },
       ]);
 
       const result = await service.findAll(1, 10);
@@ -187,6 +191,10 @@ describe('InspectionJobsService', () => {
       expect(result.data[0].isReadyForRound2).toBe(true);
       expect(result.data[1].contractorProgress).toBe(0);
       expect(result.data[1].isReadyForRound2).toBe(false);
+      // ไม่มี defect เลย ถือว่าซ่อมครบ แต่ไม่มีอะไรให้เปิดรอบถัดไป
+      expect(result.data[2].contractorProgress).toBe(100);
+      expect(result.data[2].isReadyForRound2).toBe(false);
+      expect(dataSource.query).toHaveBeenCalledTimes(1);
     });
   });
 });

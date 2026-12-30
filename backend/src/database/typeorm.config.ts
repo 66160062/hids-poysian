@@ -1,3 +1,4 @@
+import { AddReadPathIndexes1764576005000 } from './migrations/1764576005000-AddReadPathIndexes';
 import { MigrationInterface } from 'typeorm';
 import { PostgresConnectionOptions } from 'typeorm/driver/postgres/PostgresConnectionOptions';
 import { SnakeNamingStrategy } from 'typeorm-naming-strategies';
@@ -35,6 +36,7 @@ import { Branch } from '../branches/entities/branch.entity';
 import { HousePlan } from '../house-plans/entities/house-plan.entity';
 import { ActivityLog } from '../activity-logs/entities/activity-log.entity';
 import { Assignment } from '../assignments/entities/assignment.entity';
+import { InitialSchema1764575999000 } from './migrations/1764575999000-InitialSchema';
 import { AddFeedbackBatch202612Schema1764576000000 } from './migrations/1764576000000-AddFeedbackBatch202612Schema';
 import { AddForeignKeyIndexes1764576001000 } from './migrations/1764576001000-AddForeignKeyIndexes';
 import { AddSummaryItemCustomValue1764576002000 } from './migrations/1764576002000-AddSummaryItemCustomValue';
@@ -83,11 +85,13 @@ export const ENTITIES: readonly EntityConstructor[] = [
 ];
 
 export const MIGRATIONS: readonly MigrationConstructor[] = [
+  InitialSchema1764575999000,
   AddFeedbackBatch202612Schema1764576000000,
   AddForeignKeyIndexes1764576001000,
   AddSummaryItemCustomValue1764576002000,
   AddSummaryTemplateActiveAndOrder1764576003000,
   AddInspectionRoundApprovalLog1764576004000,
+  AddReadPathIndexes1764576005000,
 ];
 
 const DEFAULT_DB_PORT = 5432;
@@ -123,10 +127,9 @@ export const buildTypeOrmOptions = (
 ): PostgresConnectionOptions => {
   const isProduction = getEnv('NODE_ENV') === 'production';
 
-  // Disable synchronize by default in production to prevent destructive schema drops;
-  // allow explicit override via DB_SYNCHRONIZE=true|false.
-  const synchronize =
-    parseOptionalBoolean(getEnv('DB_SYNCHRONIZE')) ?? !isProduction;
+  // Off everywhere, so development builds its schema from the same migrations as production
+  // and a branch cannot change a shared database by starting. DB_SYNCHRONIZE=true opts in.
+  const synchronize = parseOptionalBoolean(getEnv('DB_SYNCHRONIZE')) ?? false;
 
   // Automatically execute pending idempotent migrations when synchronize is off;
   // allow explicit override via DB_MIGRATIONS_RUN=true|false.
@@ -143,6 +146,13 @@ export const buildTypeOrmOptions = (
     password: getEnv('DB_PASSWORD'),
     database: getEnv('DB_DATABASE'),
     ssl: useSsl ? { rejectUnauthorized: false } : false,
+    extra: {
+      // ป้องกัน connection ค้างหรือโดนตัดเงียบๆ กับ Supabase Transaction Pooler (:6543)
+      max: 10,
+      idleTimeoutMillis: 30_000,
+      connectionTimeoutMillis: 10_000,
+      keepAlive: true,
+    },
     entities: [...ENTITIES],
     migrations: [...MIGRATIONS],
     synchronize,

@@ -7,9 +7,12 @@
   "scripts": {
     "prepare": "husky",
     "test:scripts": "node --test \"scripts/*.test.mjs\"",
-    "check:migrations": "node scripts/check-entity-migrations.mjs"
+    "check:migrations": "node scripts/check-entity-migrations.mjs",
+    "build:e2e": "node e2e/build-app.mjs",
+    "test:e2e": "playwright test"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "husky": "^9.1.7",
     "lint-staged": "^16.1.6"
   }

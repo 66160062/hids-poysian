@@ -4,14 +4,18 @@
     <q-header class="bg-white text-dark">
       <q-toolbar class="relative-position">
         <template v-if="isDetailPage">
-          <q-icon
-            name="arrow_back_ios_new"
+          <q-btn
+            flat
+            round
+            icon="arrow_back_ios_new"
             color="primary"
-            size="24px"
-            class="cursor-pointer q-mr-xs job-back-icon"
+            :aria-label="t('common.back')"
+            class="job-back-icon"
             @click="goBack"
           />
-          <q-toolbar-title class="text-weight-bold job-detail-title">{{ currentTitle }}</q-toolbar-title>
+          <q-toolbar-title class="text-weight-bold job-detail-title">
+            <h1 class="toolbar-heading ellipsis">{{ currentTitle }}</h1>
+          </q-toolbar-title>
         </template>
         <template v-else>
           <div class="row items-center cursor-pointer" @click="router.push('/contractor')">
@@ -21,8 +25,11 @@
               color="primary"
               size="24px"
               class="q-mr-xs"
+              aria-hidden="true"
             />
-            <q-toolbar-title class="text-weight-bold">{{ currentTitle }}</q-toolbar-title>
+            <q-toolbar-title class="text-weight-bold">
+              <h1 class="toolbar-heading ellipsis">{{ currentTitle }}</h1>
+            </q-toolbar-title>
           </div>
           <q-space />
           <div class="row items-center">

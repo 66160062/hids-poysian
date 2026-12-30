@@ -26,6 +26,9 @@ const loadDotenvIfAvailable = (): void => {
 
 loadDotenvIfAvailable();
 
-export const AppDataSource = new DataSource(
-  buildTypeOrmOptions((key: string): string | undefined => process.env[key]),
-);
+/** For the migration commands, src/cli and scripts/. Connecting never changes the schema. */
+export const AppDataSource = new DataSource({
+  ...buildTypeOrmOptions((key: string): string | undefined => process.env[key]),
+  migrationsRun: false,
+  synchronize: false,
+});

@@ -1,0 +1,15 @@
+# Local Postgres for development and tests. The credentials are for this machine only.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: hids_test
+      POSTGRES_PASSWORD: hids_test
+      POSTGRES_DB: hids
+    ports:
+      - '127.0.0.1:55432:5432'
+    volumes:
+      - db-data:/var/lib/postgresql/data
+
+volumes:
+  db-data:

@@ -6,6 +6,7 @@ import {
   DeleteDateColumn,
   ManyToOne,
   OneToMany,
+  Index,
   JoinColumn,
 } from 'typeorm';
 import { InspectionRound } from 'src/inspection-rounds/entities/inspection-round.entity';
@@ -18,6 +19,7 @@ import { DailyMachine } from './daily-machine.entity';
 import { DailyReportImage } from './daily-report-image.entity';
 
 @Entity('daily_report')
+@Index('IDX_daily_report_round', ['round'])
 export class ConstructionDailyReport {
   @PrimaryGeneratedColumn()
   dailyReportId!: number;

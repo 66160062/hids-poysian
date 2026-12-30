@@ -10,27 +10,27 @@
     @keyup.enter="$emit('edit', user)"
   >
     <q-card-section class="q-pa-md">
-      <div class="row justify-between items-center q-mb-sm">
+      <div class="row justify-between items-center no-wrap q-mb-sm q-gutter-x-xs">
         <div
-          class="text-weight-bold text-dark ellipsis"
-          style="font-size: 17px; max-width: 50%"
+          class="text-weight-bold text-dark ellipsis col"
+          style="font-size: 17px; min-width: 0"
         >
           {{ user.fullName }}
         </div>
-        <div class="row items-center q-gutter-x-sm">
+        <div class="row items-center no-wrap q-gutter-x-xs" style="flex-shrink: 0">
           <q-badge
             class="status-badge"
-            :class="user.role === 'admin' ? 'bg-blue-1 text-blue-9' : 'bg-teal-1 text-teal-9'"
+            :class="roleBadgeClass"
           >
             {{ roleLabel }}
           </q-badge>
           <q-btn
             flat
             round
-            dense
             icon="more_vert"
             color="grey-8"
             class="menu-trigger-btn"
+            :aria-label="t('components.adminUserCard.edit')"
             style="margin-right: -8px"
             @click.stop
           >
@@ -67,10 +67,10 @@
         </div>
       </div>
 
-      <div class="row items-center text-grey-7 justify-between" style="font-size: 13px">
-        <div class="row items-center col ellipsis">
-          <q-icon name="work" size="16px" class="q-mr-xs" />
-          <span class="ellipsis" style="max-width: 140px">
+      <div class="row items-center no-wrap text-grey-7 justify-between q-gutter-x-sm" style="font-size: 13px">
+        <div class="row items-center no-wrap col" style="min-width: 0">
+          <q-icon name="work" size="16px" class="q-mr-xs" style="flex-shrink: 0" aria-hidden="true" />
+          <span class="ellipsis" style="min-width: 0">
             {{ user.team ? user.team.team_name : t('components.adminUserCard.noTeam') }}
           </span>
         </div>
@@ -79,8 +79,9 @@
           color="indigo-1"
           text-color="indigo-9"
           class="tag-badge text-weight-bold"
+          style="flex-shrink: 0"
         >
-          <q-icon name="business" size="12px" class="q-mr-xs" />
+          <q-icon name="business" size="12px" class="q-mr-xs" aria-hidden="true" />
           {{ branchName }}
         </q-badge>
       </div>
@@ -132,6 +133,7 @@ const branchName = computed(() => {
 });
 
 const ROLE_LABEL_KEYS: Record<string, string> = {
+  super_admin: 'adminManage.userManagement.roleSuperAdmin',
   admin: 'adminManage.userManagement.roleAdmin',
   inspector: 'adminManage.userManagement.roleInspector',
 };
@@ -139,6 +141,12 @@ const ROLE_LABEL_KEYS: Record<string, string> = {
 const roleLabel = computed(() => {
   const key = ROLE_LABEL_KEYS[props.user.role];
   return key ? t(key) : props.user.role.toUpperCase();
+});
+
+const roleBadgeClass = computed(() => {
+  if (props.user.role === 'super_admin') return 'bg-deep-purple-1 text-deep-purple-9';
+  if (props.user.role === 'admin') return 'bg-blue-1 text-blue-9';
+  return 'bg-teal-1 text-teal-9';
 });
 
 defineEmits(['edit', 'delete']);

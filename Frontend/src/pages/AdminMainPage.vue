@@ -104,7 +104,7 @@
               <div class="dot-indicator bg-blue q-mr-sm"></div>
               <div class="text-grey-7" style="font-size: 13px;">{{ t('adminWork.main.homeInspectionJobs') }}</div>
             </div>
-            <div class="text-h5 text-weight-bold text-dark">{{ dashboard.totalProjects - dashboard.construction }}</div>
+            <div class="text-h5 text-weight-bold text-dark">{{ homeInspectionCount }}</div>
             <div v-if="dashboard.homeStatusBreakdown.length" class="status-breakdown">
               <div v-for="item in dashboard.homeStatusBreakdown" :key="item.statusCode" class="status-row">
                 <span class="status-row-dot" :style="{ backgroundColor: statusAccentColor(item.statusCode).text }"></span>
@@ -161,8 +161,8 @@
               {{ currentMonthName }} {{ displayYear }}
             </div>
             <div class="row q-gutter-x-sm">
-              <q-btn outline round color="grey-4" text-color="dark" icon="chevron_left" size="sm" class="nav-btn" @click="prevMonth" />
-              <q-btn outline round color="grey-4" text-color="dark" icon="chevron_right" size="sm" class="nav-btn" @click="nextMonth" />
+              <q-btn outline round color="grey-4" text-color="dark" icon="chevron_left" size="sm" class="nav-btn" aria-label="Previous month" @click="prevMonth" />
+              <q-btn outline round color="grey-4" text-color="dark" icon="chevron_right" size="sm" class="nav-btn" aria-label="Next month" @click="nextMonth" />
             </div>
           </div>
         </div>
@@ -259,12 +259,14 @@
         <div class="row items-center justify-between q-pa-sm bg-grey-1" style="border-top: 1px solid #f0f0f0;">
           <q-btn
             dense flat round color="grey-7" icon="chevron_left"
+            aria-label="Previous page"
             :disabled="currentPage === 1"
             @click="currentPage = Math.max(1, currentPage - 1)"
           />
           <div class="text-caption text-grey-7">{{ t('adminWork.main.pageOf', { current: currentPage, total: totalPages }) }}</div>
           <q-btn
             dense flat round color="grey-7" icon="chevron_right"
+            aria-label="Next page"
             :disabled="currentPage === totalPages"
             @click="currentPage = Math.min(totalPages, currentPage + 1)"
           />
@@ -308,8 +310,9 @@ import { ref, computed, onMounted, onActivated, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useQuasar } from 'quasar';
 import { useI18n } from 'vue-i18n';
-import { api } from 'src/boot/axios';
+import { api, DASHBOARD_TIMEOUT_MS } from 'src/boot/axios';
 import type { AxiosResponse } from 'axios';
+import { isTransientServerError } from 'src/utils/authSession';
 import { createIconSpinner } from 'src/composables/useIconSpinner';
 import { useJobStatus, type JobStatusCode } from 'src/composables/useJobStatus';
 import { useBranchStore } from 'src/stores/useBranch';
@@ -352,6 +355,13 @@ const dashboard = ref<DashboardStats>({
   construction: 0,
   homeStatusBreakdown: [],
   constructionStatusBreakdown: [],
+});
+
+const homeInspectionCount = computed(() => {
+  const total = Number(dashboard.value.totalProjects ?? 0);
+  const cons = Number(dashboard.value.construction ?? 0);
+  if (Number.isNaN(total) || Number.isNaN(cons)) return 0;
+  return Math.max(0, total - cons);
 });
 
 const branches = ref<BranchOption[]>([]);
@@ -567,13 +577,17 @@ interface DashboardApiResponse extends DashboardStats {
 }
 
 function applyAdminDashboard(data: DashboardApiResponse): void {
+  const toSafeNum = (val: unknown): number => {
+    const n = Number(val ?? 0);
+    return Number.isFinite(n) ? n : 0;
+  };
   dashboard.value = {
-    totalProjects: data.totalProjects,
-    inProgress: data.inProgress,
-    singleHouse: data.singleHouse,
-    townhouse: data.townhouse,
-    condo: data.condo,
-    construction: data.construction,
+    totalProjects: toSafeNum(data.totalProjects),
+    inProgress: toSafeNum(data.inProgress),
+    singleHouse: toSafeNum(data.singleHouse),
+    townhouse: toSafeNum(data.townhouse),
+    condo: toSafeNum(data.condo),
+    construction: toSafeNum(data.construction),
     homeStatusBreakdown: Array.isArray(data.homeStatusBreakdown)
       ? data.homeStatusBreakdown
       : [],
@@ -625,11 +639,27 @@ async function fetchAdminDashboard(): Promise<void> {
   error.value = '';
 
   try {
-    const res: AxiosResponse<DashboardApiResponse> = await api.get<DashboardApiResponse>('/admin/dashboard', {
-      params,
-    });
-    setCache(key, res.data);
-    applyAdminDashboard(res.data);
+    let res: AxiosResponse<DashboardApiResponse> | null = null;
+    const maxAttempts = 2;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        res = await api.get<DashboardApiResponse>('/admin/dashboard', {
+          params,
+          timeout: DASHBOARD_TIMEOUT_MS,
+        });
+        break;
+      } catch (err) {
+        if (attempt < maxAttempts && isTransientServerError(err)) {
+          await new Promise((resolve) => setTimeout(resolve, 2_000));
+          continue;
+        }
+        throw err;
+      }
+    }
+    if (res) {
+      setCache(key, res.data);
+      applyAdminDashboard(res.data);
+    }
   } catch (err: unknown) {
     error.value = t('adminWork.main.loadError');
     console.error('fetchAdminDashboard error:', err);

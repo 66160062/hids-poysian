@@ -2,21 +2,21 @@
   <q-layout view="lHh Lpr lFf" class="bg-grey-1">
     <q-header class="bg-white text-dark" >
       <q-toolbar class="q-px-sm">
-        <q-icon
-          name="arrow_back_ios_new"
+        <q-btn
+          flat
+          round
+          icon="arrow_back_ios_new"
           color="primary"
-          size="24px"
-          class="cursor-pointer"
+          :aria-label="t('common.back')"
           @click="goBack"
         />
         <q-space />
         <q-toolbar-title class="text-center text-weight-bold absolute-center page-title">
-          {{ t('adminManage.profile.title') }}
+          <h1 class="toolbar-heading">{{ t('adminManage.profile.title') }}</h1>
         </q-toolbar-title>
         <q-space />
         <q-btn
           flat
-          dense
           no-caps
           :label="t('adminManage.profile.save')"
           color="primary"
@@ -32,7 +32,7 @@
           <div class="column items-center q-mb-xl">
             <div class="relative-position q-mb-md">
               <q-avatar size="90px" :color="!displayImageUrl ? 'primary' : ''" :text-color="!displayImageUrl ? 'white' : ''" class="text-h3">
-                <img v-if="displayImageUrl" :src="displayImageUrl" />
+                <img v-if="displayImageUrl" :src="displayImageUrl" :alt="form.full_name || t('adminManage.profile.defaultName')" />
                 <span v-else>{{ form.full_name?.charAt(0).toUpperCase() || 'A' }}</span>
               </q-avatar>
               <q-btn
@@ -40,6 +40,7 @@
                 color="primary"
                 icon="camera_alt"
                 size="sm"
+                :aria-label="t('adminManage.profile.cropTitle')"
                 class="absolute-bottom-right"
                 style="bottom: 0px; right: 0px; border: 2px solid white; transform: translate(10%, 10%);"
                 @click="triggerFileInput"
@@ -146,7 +147,7 @@
           <div class="q-mb-xl q-pb-xl">
             <q-card flat class="bg-red-1 custom-card q-pa-md" style="border: 1px solid #ffcdd2;">
               <div class="text-red-8 text-weight-bold q-mb-xs" style="font-size: 14px;">{{ t('adminManage.profile.dangerZone') }}</div>
-              <div class="text-grey-7 q-mb-md" style="font-size: 11px; line-height: 1.5;">
+              <div class="text-grey-7 q-mb-md" style="font-size: 12px; line-height: 1.5;">
                 {{ t('adminManage.profile.deactivateDescription') }}
               </div>
               <q-btn
@@ -158,7 +159,7 @@
                 :label="t('adminManage.profile.deactivateAccount')"
               />
               <q-separator color="red-2" class="q-my-md" />
-              <div class="text-grey-7 q-mb-md" style="font-size: 11px; line-height: 1.5;">
+              <div class="text-grey-7 q-mb-md" style="font-size: 12px; line-height: 1.5;">
                 {{ t('adminManage.profile.logoutDescription') }}
               </div>
               <q-btn

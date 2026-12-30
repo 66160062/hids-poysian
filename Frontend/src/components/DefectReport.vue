@@ -865,6 +865,7 @@ const addressLocation = computed(() =>
 // ค่า default เก่าในฐานข้อมูลที่ไม่เคยมีไฟล์จริงรองรับ (ข้อมูลเสียของระบบเดิม) — แทนที่ด้วยรูปจริงที่อัปโหลดเก็บไว้ใน Supabase Storage แล้ว
 const LEGACY_IMAGE_REPLACEMENTS: Record<string, string> = {
   '/defect-images/unknown.jpg':
+    import.meta.env.VITE_UNKNOWN_DEFECT_IMAGE_URL ||
     'https://pwjxgoybmcnxmnoabjye.supabase.co/storage/v1/object/public/hids-uploads/defects/unknown2.jpg',
 };
 
@@ -980,7 +981,7 @@ const stickerLegend = computed<StickerMeta[]>(() => [
     description: t('reports.defect.categories.other.description'),
   },
 ]);
-// ใช้ความกว้างรูปย่อ 720px คงที่ทั้งรูป defect และรูปหลักฐานสรุป (ต้องตรงกับ reports.service.ts / storage.service.ts)
+// 720px สำหรับพรีวิวบนจอ (SCREEN_THUMB_WIDTH ใน storage.service.ts) — ไฟล์ PDF ใช้ JPEG 1200px ที่ backend ฉีดผ่าน __REPORT_THUMB_MAP__
 // รูปหน้าปกและแปลนบ้านใช้ 1200px เพื่อให้คมชัดเวลาซูมแต่ไม่ดึงต้นฉบับหลาย MB
 const defectThumbWidth: ThumbWidth = 720;
 const summaryThumbWidth: ThumbWidth = 720;

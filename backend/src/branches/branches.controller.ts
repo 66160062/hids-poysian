@@ -15,7 +15,7 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { memoryStorage } from 'multer';
+import { IMAGE_UPLOAD_OPTIONS } from 'src/common/uploads/image-upload.options';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { SuperAdminGuard } from 'src/auth/super-admin.guard';
 import { BranchesService } from './branches.service';
@@ -47,7 +47,7 @@ export class BranchesController {
 
   @Post()
   @UseGuards(SuperAdminGuard)
-  @UseInterceptors(FileInterceptor('logo', { storage: memoryStorage() }))
+  @UseInterceptors(FileInterceptor('logo', IMAGE_UPLOAD_OPTIONS))
   create(
     @Body() dto: CreateBranchDto,
     @UploadedFile(logoFilePipe) logo?: Express.Multer.File,
@@ -57,7 +57,7 @@ export class BranchesController {
 
   @Patch(':id')
   @UseGuards(SuperAdminGuard)
-  @UseInterceptors(FileInterceptor('logo', { storage: memoryStorage() }))
+  @UseInterceptors(FileInterceptor('logo', IMAGE_UPLOAD_OPTIONS))
   update(
     @Param('id', ParseIntPipe) id: number,
     @Body() dto: UpdateBranchDto,

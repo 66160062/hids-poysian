@@ -30,14 +30,10 @@ export function useDefectSummary() {
   const jobTypes = ref<{ label: string; count: number }[]>([])
   const isLoading = ref(false)
 
-  async function fetchSummary(jobId: number, linkToken?: string | null) {
+  async function fetchSummary(rounds: RoundResponse[], linkToken?: string | null) {
     isLoading.value = true
     const params = linkToken ? { token: linkToken } : {}
     try {
-      const { data: rounds } = await api.get<RoundResponse[]>(`/daily-reports/${jobId}/rounds`, {
-        params,
-      })
-
       // rounds มาเรียงตาม roundNumber ASC — เอาเฉพาะรอบล่าสุดที่ไม่ถูกยกเลิก ไม่รวมรอบก่อนหน้า
       const activeRounds = rounds.filter((r) => r.status !== 'CANCELLED')
       const latestRound = activeRounds[activeRounds.length - 1]

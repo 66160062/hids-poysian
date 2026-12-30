@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { ConstructionDailyReportsService } from './construction-daily-reports.service';
 import { CreateConstructionDailyReportDto } from './dto/create-construction-daily-report.dto';
@@ -12,6 +12,8 @@ describe('ConstructionDailyReportsService', () => {
     transaction: jest.Mock;
     getRepository: jest.Mock;
   };
+
+  let storageService: { uploadImage: jest.Mock; deleteFile: jest.Mock };
 
   // Factory สำหรับสร้าง mock EntityManager ที่ใช้ใน transaction callback
   const createMockManager = (overrides?: {
@@ -59,6 +61,7 @@ describe('ConstructionDailyReportsService', () => {
       const name = entityClass.name;
       if (!repoMocks[name]) {
         repoMocks[name] = {
+          existsBy: jest.fn().mockResolvedValue(true),
           findOneBy: jest.fn(),
           findOneOrFail: jest.fn(),
           create: jest.fn((data: Record<string, unknown>) => data),
@@ -97,21 +100,19 @@ describe('ConstructionDailyReportsService', () => {
   beforeEach(async () => {
     mockDataSource = {
       transaction: jest.fn(),
-      getRepository: jest.fn(),
+      // eslint-disable-next-line @typescript-eslint/unbound-method
+      getRepository: createMockManager().getRepository as jest.Mock,
+    };
+    storageService = {
+      uploadImage: jest.fn().mockResolvedValue('https://example.com/mock.jpg'),
+      deleteFile: jest.fn().mockResolvedValue(undefined),
     };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         ConstructionDailyReportsService,
         { provide: DataSource, useValue: mockDataSource },
-        {
-          provide: StorageService,
-          useValue: {
-            uploadImage: jest
-              .fn()
-              .mockResolvedValue('https://example.com/mock.jpg'),
-          },
-        },
+        { provide: StorageService, useValue: storageService },
       ],
     }).compile();
 
@@ -125,6 +126,9 @@ describe('ConstructionDailyReportsService', () => {
   });
 
   describe('create', () => {
+    const photo = (name: string) =>
+      ({ buffer: Buffer.from(name) }) as Express.Multer.File;
+
     const validDto: CreateConstructionDailyReportDto = {
       roundId: 1,
       reportDate: '2026-06-19',
@@ -226,6 +230,57 @@ describe('ConstructionDailyReportsService', () => {
       ).rejects.toThrow('Database connection lost');
     });
 
+    it('rejects a payload that is not JSON before it uploads anything', async () => {
+      await expect(
+        service.create('{oops', [], { photos: [photo('a')] }, 1),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(storageService.uploadImage).not.toHaveBeenCalled();
+    });
+
+    it('finishes the uploads before it opens the transaction', async () => {
+      const steps: string[] = [];
+      storageService.uploadImage.mockImplementation(() => {
+        steps.push('upload');
+        return Promise.resolve('https://example.com/mock.jpg');
+      });
+      mockDataSource.transaction.mockImplementation(
+        (cb: (manager: EntityManager) => Promise<unknown>) => {
+          steps.push('transaction');
+          return cb(createMockManager());
+        },
+      );
+
+      await service.create(
+        JSON.stringify(validDto),
+        ['งานปูน'],
+        { panoramaFile: [photo('pano')], photos: [photo('a')] },
+        1,
+      );
+
+      expect(steps).toEqual(['upload', 'upload', 'transaction']);
+    });
+
+    it('removes the uploaded photos when the report is not saved', async () => {
+      storageService.uploadImage
+        .mockResolvedValueOnce('https://example.com/pano.jpg')
+        .mockResolvedValueOnce('https://example.com/a.jpg');
+      mockDataSource.transaction.mockRejectedValue(new Error('save failed'));
+
+      await expect(
+        service.create(
+          JSON.stringify(validDto),
+          [],
+          { panoramaFile: [photo('pano')], photos: [photo('a')] },
+          1,
+        ),
+      ).rejects.toThrow('save failed');
+
+      expect(storageService.deleteFile.mock.calls).toEqual([
+        ['https://example.com/pano.jpg'],
+        ['https://example.com/a.jpg'],
+      ]);
+    });
+
     it('should create report with only accidents (no machines)', async () => {
       const dtoWithAccidentsOnly: CreateConstructionDailyReportDto = {
         roundId: 1,
@@ -316,17 +371,7 @@ describe('ConstructionDailyReportsService', () => {
       expect(repoMock.findOne).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { round: { roundId: 1 } },
-          relations: [
-            'round',
-            'round.job',
-            'workItems',
-            'personnels',
-            'issues',
-            'accidents',
-            'machines',
-            'images',
-            'createdBy',
-          ],
+          relationLoadStrategy: 'query',
         }),
       );
     });

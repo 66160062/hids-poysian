@@ -38,11 +38,13 @@ import { TranslateModule } from './translate/translate.module';
 import { HousePlansModule } from './house-plans/house-plans.module';
 import { AssignmentsModule } from './assignments/assignments.module';
 import { buildTypeOrmOptions } from './database/typeorm.config';
+import { validateEnv } from './config/env.validation';
 
 @Module({
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
+      validate: validateEnv,
     }),
     TypeOrmModule.forRootAsync({
       imports: [ConfigModule],

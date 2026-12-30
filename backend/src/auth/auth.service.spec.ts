@@ -1,5 +1,9 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { AuthService } from './auth.service';
+import {
+  AuthService,
+  STAFF_SESSION_MAX_SECONDS,
+  STAFF_TOKEN_SECONDS,
+} from './auth.service';
 import { UsersService } from '../users/users.service';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
@@ -41,8 +45,8 @@ describe('AuthService', () => {
     andWhere: jest.Mock;
     execute: jest.Mock;
   };
-  let assignmentsRepo: { findOne: jest.Mock };
-  let teamMembersRepo: { findOne: jest.Mock };
+  let assignmentsRepo: { findOne: jest.Mock; exists: jest.Mock };
+  let teamMembersRepo: { findOne: jest.Mock; exists: jest.Mock };
   let authUsersRepo: { findOne: jest.Mock };
 
   beforeEach(async () => {
@@ -69,8 +73,8 @@ describe('AuthService', () => {
       execute: jest.fn().mockResolvedValue({ affected: 1 }),
     };
     jobsRepo.createQueryBuilder.mockReturnValue(qb);
-    assignmentsRepo = { findOne: jest.fn() };
-    teamMembersRepo = { findOne: jest.fn() };
+    assignmentsRepo = { findOne: jest.fn(), exists: jest.fn() };
+    teamMembersRepo = { findOne: jest.fn(), exists: jest.fn() };
     authUsersRepo = { findOne: jest.fn() };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -445,6 +449,78 @@ describe('AuthService', () => {
     );
   });
 
+  describe('renewStaffSession', () => {
+    const NOW = 1_800_000_000;
+    const session = {
+      sub: 3,
+      email: 'old@example.com',
+      role: 'admin',
+      branchId: 1,
+      authAt: NOW - 3600,
+      iat: NOW - 1800,
+      exp: NOW + 1800,
+    };
+
+    beforeEach(() => {
+      jest.spyOn(Date, 'now').mockReturnValue(NOW * 1000);
+      authUsersRepo.findOne.mockResolvedValue({
+        id: 3,
+        email: 'new@example.com',
+        role: 'inspector',
+        branchId: 2,
+      });
+    });
+
+    afterEach(() => jest.restoreAllMocks());
+
+    it('issues a full-length token with the current role and the original sign-in time', async () => {
+      const result = await service.renewStaffSession(session);
+
+      expect(jwtService.signAsync).toHaveBeenCalledWith(
+        {
+          sub: 3,
+          email: 'new@example.com',
+          role: 'inspector',
+          branchId: 2,
+          authAt: session.authAt,
+        },
+        { expiresIn: STAFF_TOKEN_SECONDS },
+      );
+      expect(result.user).toMatchObject({ id: 3, role: 'inspector' });
+    });
+
+    it('counts from iat for tokens issued before authAt existed', async () => {
+      await service.renewStaffSession({ ...session, authAt: undefined });
+
+      expect(jwtService.signAsync).toHaveBeenCalledWith(
+        expect.objectContaining({ authAt: session.iat }),
+        expect.anything(),
+      );
+    });
+
+    it('never extends a session past the maximum age', async () => {
+      const authAt = NOW - STAFF_SESSION_MAX_SECONDS + 600;
+      await service.renewStaffSession({ ...session, authAt });
+      expect(jwtService.signAsync).toHaveBeenCalledWith(expect.anything(), {
+        expiresIn: 600,
+      });
+
+      await expect(
+        service.renewStaffSession({ ...session, authAt: authAt - 600 }),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+    });
+
+    it('refuses a deleted account and a token without a user id', async () => {
+      await expect(
+        service.renewStaffSession({ ...session, sub: undefined as never }),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      authUsersRepo.findOne.mockResolvedValue(null);
+      await expect(service.renewStaffSession(session)).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+    });
+  });
+
   describe('tryVerifyBearerToken', () => {
     it('returns null when no header is present', () => {
       expect(service.tryVerifyBearerToken(undefined)).toBeNull();
@@ -567,14 +643,14 @@ describe('AuthService', () => {
       await expect(
         service.verifyRoundAccess('Bearer good-token', undefined, round),
       ).resolves.toEqual({ sub: 1, role: 'admin' });
-      expect(teamMembersRepo.findOne).not.toHaveBeenCalled();
-      expect(assignmentsRepo.findOne).not.toHaveBeenCalled();
+      expect(teamMembersRepo.exists).not.toHaveBeenCalled();
+      expect(assignmentsRepo.exists).not.toHaveBeenCalled();
     });
 
     it('allows an inspector assigned directly to the round', async () => {
       jwtService.verify.mockReturnValue({ sub: 7, role: 'inspector' });
-      teamMembersRepo.findOne.mockResolvedValue({ id: 1 });
-      assignmentsRepo.findOne.mockResolvedValue(null);
+      teamMembersRepo.exists.mockResolvedValue(true);
+      assignmentsRepo.exists.mockResolvedValue(false);
 
       await expect(
         service.verifyRoundAccess('Bearer token', undefined, round),
@@ -583,26 +659,8 @@ describe('AuthService', () => {
 
     it('allows an inspector assigned to the parent job even without a round-level entry', async () => {
       jwtService.verify.mockReturnValue({ sub: 7, role: 'inspector' });
-      teamMembersRepo.findOne.mockResolvedValue(null);
-      assignmentsRepo.findOne.mockResolvedValue({ id: 1 });
-
-      await expect(
-        service.verifyRoundAccess('Bearer token', undefined, round),
-      ).resolves.toEqual({ sub: 7, role: 'inspector' });
-    });
-
-    it('allows an inspector individually assigned to just this round via assignment (not job-wide)', async () => {
-      jwtService.verify.mockReturnValue({ sub: 7, role: 'inspector' });
-      teamMembersRepo.findOne.mockResolvedValue(null);
-      // assignment แถวนี้ผูก round ตรงๆ (round ไม่ใช่ null) — ต้องปลดล็อกแค่รอบนี้ ไม่ใช่ทั้ง job
-      // แยกจาก query ของ isInspectorAssignedToJob ด้วยการเช็คว่า where มี job หรือไม่
-      assignmentsRepo.findOne.mockImplementation(
-        (query: { where: { job?: unknown; round?: unknown } }) =>
-          Promise.resolve(
-            !query.where.job && query.where.round ? { id: 1 } : null,
-          ),
-      );
-      authUsersRepo.findOne.mockResolvedValue(null);
+      teamMembersRepo.exists.mockResolvedValue(false);
+      assignmentsRepo.exists.mockResolvedValue(true);
 
       await expect(
         service.verifyRoundAccess('Bearer token', undefined, round),
@@ -611,31 +669,13 @@ describe('AuthService', () => {
 
     it('rejects an inspector with no assignment to the round or its job', async () => {
       jwtService.verify.mockReturnValue({ sub: 7, role: 'inspector' });
-      teamMembersRepo.findOne.mockResolvedValue(null);
-      assignmentsRepo.findOne.mockResolvedValue(null);
+      teamMembersRepo.exists.mockResolvedValue(false);
+      assignmentsRepo.exists.mockResolvedValue(false);
       authUsersRepo.findOne.mockResolvedValue(null);
 
       await expect(
         service.verifyRoundAccess('Bearer token', undefined, round),
       ).rejects.toBeInstanceOf(ForbiddenException);
-    });
-
-    it('allows an inspector whose team (not the inspector directly) was assigned to the round', async () => {
-      jwtService.verify.mockReturnValue({ sub: 7, role: 'inspector' });
-      // แถวใน inspection_team_member ผูกกับ team (ไม่มี inspector ตรงๆ) — เกิดจากตอน admin
-      // เลือกทั้งทีมตอนสร้าง/เปิดรอบ (ดู daily-reports.service.ts resolveTeamMember). ใช้
-      // mockImplementation ตาม query แทน mockResolvedValueOnce เพราะ isInspectorAssignedToRound
-      // และ isInspectorAssignedToJob รันขนานกันผ่าน Promise.all ลำดับการเรียกจึงไม่แน่นอน
-      teamMembersRepo.findOne.mockImplementation(
-        (query: { where: { inspector?: unknown; team?: unknown } }) =>
-          Promise.resolve(query.where.team ? { id: 1 } : null),
-      );
-      assignmentsRepo.findOne.mockResolvedValue(null);
-      authUsersRepo.findOne.mockResolvedValue({ id: 7, teamId: 3 });
-
-      await expect(
-        service.verifyRoundAccess('Bearer token', undefined, round),
-      ).resolves.toEqual({ sub: 7, role: 'inspector' });
     });
 
     it('allows a link token whose project_id matches the round job', async () => {

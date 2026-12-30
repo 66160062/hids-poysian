@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, Between, FindOptionsWhere, In, Not } from 'typeorm';
+import { Repository, Between, FindOptionsWhere, Not } from 'typeorm';
 import { InspectionJob } from '../inspection-jobs/entities/inspection-job.entity';
 import { InspectionRound } from '../inspection-rounds/entities/inspection-round.entity';
 import { Defect } from '../defects/entities/defect.entity';
@@ -22,8 +22,21 @@ import {
   buildPropertyTypes,
   buildRecentTasks,
   buildTeamWorkloads,
+  DashboardDefect,
   summarizeJobs,
 } from './helpers/admin-dashboard.aggregator';
+
+interface DashboardDefectRow {
+  defectId: number;
+  status: string;
+  severity: string;
+  roundId: number;
+  contractorName: string | null;
+  subName: string | null;
+  subNameEn: string | null;
+  categoryName: string | null;
+  categoryNameEn: string | null;
+}
 
 /**
  * AdminService — ดึงข้อมูลสถิติสำหรับหน้า Admin Dashboard และ Work List
@@ -44,6 +57,60 @@ export class AdminService {
     private readonly teamsRepo: Repository<Team>,
   ) {}
 
+  // Plain rows: the dashboard reads every open defect, and building entities for them took most of the request.
+  private async findDefectsOfRounds(
+    roundIds: number[],
+  ): Promise<DashboardDefect[]> {
+    if (roundIds.length === 0) return [];
+    const rows = await this.defectsRepo
+      .createQueryBuilder('defect')
+      .leftJoin('defect.round', 'round')
+      .leftJoin('defect.subCategories', 'sub')
+      .leftJoin('sub.category', 'category')
+      .leftJoin('defect.updatedBy', 'contractor')
+      .select('defect.defectId', 'defectId')
+      .addSelect('defect.status', 'status')
+      .addSelect('defect.severity', 'severity')
+      .addSelect('round.roundId', 'roundId')
+      .addSelect(
+        'COALESCE(contractor.companyName, contractor.fullName)',
+        'contractorName',
+      )
+      .addSelect('sub.name', 'subName')
+      .addSelect('sub.nameEn', 'subNameEn')
+      .addSelect('category.name', 'categoryName')
+      .addSelect('category.nameEn', 'categoryNameEn')
+      .where('round.roundId IN (:...roundIds)', { roundIds })
+      .orderBy('defect.defectId', 'ASC')
+      .getRawMany<DashboardDefectRow>();
+
+    const defects = new Map<number, DashboardDefect>();
+    for (const row of rows) {
+      let defect = defects.get(row.defectId);
+      if (!defect) {
+        const { status, severity, roundId, contractorName } = row;
+        defect = {
+          status,
+          severity,
+          roundId,
+          contractorName,
+          subCategories: [],
+        };
+        defects.set(row.defectId, defect);
+      }
+      if (row.subName !== null) {
+        defect.subCategories.push({
+          name: row.subName,
+          nameEn: row.subNameEn,
+          category: row.categoryName
+            ? { name: row.categoryName, nameEn: row.categoryNameEn }
+            : null,
+        });
+      }
+    }
+    return [...defects.values()];
+  }
+
   /**
    * ดึงข้อมูล Dashboard สถิติรวมและรายการงานในเดือนที่ระบุ
    */
@@ -57,62 +124,6 @@ export class AdminService {
         : undefined;
     const jobWhere: FindOptionsWhere<InspectionJob> | undefined =
       selectedBranchId ? { branchId: selectedBranchId } : undefined;
-
-    const branchRows = await this.branchRepo.find({
-      where: { status: 'active' },
-      select: { branchId: true, branchName: true },
-      order: { branchName: 'ASC' },
-    });
-    const branches: DashboardBranchOption[] = branchRows.map((branch) => ({
-      id: branch.branchId,
-      name: branch.branchName ?? `Branch ${branch.branchId}`,
-    }));
-
-    const allJobs = await this.jobsRepo.find({
-      where: jobWhere,
-      relations: [
-        'customer',
-        'houseType',
-        'branch',
-        'rounds',
-        'rounds.teamMembers',
-        'rounds.teamMembers.inspector',
-        'rounds.teamMembers.inspector.team',
-        'rounds.teamMembers.team',
-      ],
-      select: {
-        jobId: true,
-        projectName: true,
-        status: true,
-        inspectionType: true,
-        branchId: true,
-        createdAt: true,
-        customer: { customerId: true, fullName: true },
-        houseType: { house_type_id: true, name: true },
-        branch: { branchId: true, branchName: true },
-        rounds: {
-          roundId: true,
-          roundNumber: true,
-          status: true,
-          scheduledDate: true,
-          inspectedAt: true,
-          submittedAt: true,
-          completionPercent: true,
-          teamMembers: {
-            id: true,
-            inspector: {
-              id: true,
-              fullName: true,
-              team: { team_Id: true, team_name: true },
-            },
-            team: { team_Id: true, team_name: true },
-          },
-        },
-      },
-      order: { createdAt: 'DESC' },
-    });
-
-    const jobSummary = summarizeJobs(allJobs);
 
     const targetDate = dateString ? new Date(dateString) : new Date();
     const startOfMonth = new Date(
@@ -145,12 +156,79 @@ export class AdminService {
           status: Not('CANCELLED'),
         };
 
-    const rounds = await this.roundsRepo.find({
-      where: roundWhere,
-      select: { roundId: true, scheduledDate: true },
-      order: { scheduledDate: 'ASC' },
-    });
+    const teamWhere: FindOptionsWhere<Team> = { status: 'active' };
+    if (selectedBranchId) {
+      teamWhere.branchId = selectedBranchId;
+    }
 
+    // ยิง query หลักแบบขนานลด round-trip กับ Supabase
+    const [branchRows, allJobs, rounds, allActiveTeams] = await Promise.all([
+      this.branchRepo.find({
+        where: { status: 'active' },
+        select: { branchId: true, branchName: true },
+        order: { branchName: 'ASC' },
+      }),
+      this.jobsRepo.find({
+        where: jobWhere,
+        relations: [
+          'customer',
+          'houseType',
+          'branch',
+          'rounds',
+          'rounds.teamMembers',
+          'rounds.teamMembers.inspector',
+          'rounds.teamMembers.inspector.team',
+          'rounds.teamMembers.team',
+        ],
+        select: {
+          jobId: true,
+          projectName: true,
+          status: true,
+          inspectionType: true,
+          branchId: true,
+          createdAt: true,
+          customer: { customerId: true, fullName: true },
+          houseType: { house_type_id: true, name: true },
+          branch: { branchId: true, branchName: true },
+          rounds: {
+            roundId: true,
+            roundNumber: true,
+            status: true,
+            scheduledDate: true,
+            inspectedAt: true,
+            submittedAt: true,
+            completionPercent: true,
+            teamMembers: {
+              id: true,
+              inspector: {
+                id: true,
+                fullName: true,
+                team: { team_Id: true, team_name: true },
+              },
+              team: { team_Id: true, team_name: true },
+            },
+          },
+        },
+        order: { createdAt: 'DESC' },
+      }),
+      this.roundsRepo.find({
+        where: roundWhere,
+        select: { roundId: true, scheduledDate: true },
+        order: { scheduledDate: 'ASC' },
+      }),
+      this.teamsRepo.find({
+        where: teamWhere,
+        select: { team_Id: true, team_name: true },
+        order: { team_name: 'ASC' },
+      }),
+    ]);
+
+    const branches: DashboardBranchOption[] = branchRows.map((branch) => ({
+      id: branch.branchId,
+      name: branch.branchName ?? `Branch ${branch.branchId}`,
+    }));
+
+    const jobSummary = summarizeJobs(allJobs);
     const calendarEvents = buildCalendarEvents(rounds);
     const tasks = buildRecentTasks(allJobs.slice(0, 15));
     const { monthlyTrends, trends } = buildBusinessTrends(allJobs, targetDate);
@@ -160,38 +238,12 @@ export class AdminService {
       .map((r) => r.roundId)
       .filter((id): id is number => typeof id === 'number' && id > 0);
 
-    const defects =
-      latestRoundIds.length > 0
-        ? await this.defectsRepo.find({
-            where: { round: { roundId: In(latestRoundIds) } },
-            relations: [
-              'round',
-              'round.job',
-              'subCategories',
-              'subCategories.category',
-              'updatedBy',
-            ],
-            select: {
-              defectId: true,
-              status: true,
-              severity: true,
-              round: { roundId: true, job: { jobId: true } },
-              subCategories: {
-                subCategoryId: true,
-                name: true,
-                nameEn: true,
-                category: { categoryId: true, name: true, nameEn: true },
-              },
-              updatedBy: {
-                contractorId: true,
-                fullName: true,
-                companyName: true,
-              },
-            },
-          })
-        : [];
+    const defects = await this.findDefectsOfRounds(latestRoundIds);
+    const jobIdByRound = new Map(
+      [...latestRoundMap].map(([jobId, round]) => [round.roundId, jobId]),
+    );
 
-    const defectStats = aggregateDefects(defects);
+    const defectStats = aggregateDefects(defects, jobIdByRound);
     const pipeline = buildOperationalPipeline(allJobs, latestRoundMap);
     const jobDrilldowns = buildJobDrilldowns(
       allJobs,
@@ -199,17 +251,6 @@ export class AdminService {
       defectStats.jobDefectMap,
       defectStats.categoryNamesEn,
     );
-
-    const teamWhere: FindOptionsWhere<Team> = { status: 'active' };
-    if (selectedBranchId) {
-      teamWhere.branchId = selectedBranchId;
-    }
-    const allActiveTeams = await this.teamsRepo.find({
-      where: teamWhere,
-      select: { team_Id: true, team_name: true },
-      order: { team_name: 'ASC' },
-    });
-
     const teamWorkloads = buildTeamWorkloads(
       allActiveTeams,
       allJobs,
@@ -250,45 +291,46 @@ export class AdminService {
    * ดึงข้อมูลรายการทำงานทั้งหมดสำหรับหน้า Admin Work List
    */
   async getAllWorkList(): Promise<WorkListResponse> {
-    const allJobs = await this.jobsRepo.find({
-      relations: ['customer', 'houseType'],
-      select: {
-        jobId: true,
-        projectName: true,
-        status: true,
-        usableArea: true,
-        createdAt: true,
-        customer: { customerId: true, fullName: true },
-        houseType: { house_type_id: true, name: true },
-      },
-      order: { createdAt: 'DESC' },
-    });
-
-    const allRounds = await this.roundsRepo.find({
-      relations: [
-        'job',
-        'teamMembers',
-        'teamMembers.inspector',
-        'teamMembers.inspector.team',
-        'teamMembers.team',
-      ],
-      select: {
-        roundId: true,
-        roundNumber: true,
-        status: true,
-        scheduledDate: true,
-        job: { jobId: true },
-        teamMembers: {
-          id: true,
-          inspector: {
+    const [allJobs, allRounds] = await Promise.all([
+      this.jobsRepo.find({
+        relations: ['customer', 'houseType'],
+        select: {
+          jobId: true,
+          projectName: true,
+          status: true,
+          usableArea: true,
+          createdAt: true,
+          customer: { customerId: true, fullName: true },
+          houseType: { house_type_id: true, name: true },
+        },
+        order: { createdAt: 'DESC' },
+      }),
+      this.roundsRepo.find({
+        relations: [
+          'job',
+          'teamMembers',
+          'teamMembers.inspector',
+          'teamMembers.inspector.team',
+          'teamMembers.team',
+        ],
+        select: {
+          roundId: true,
+          roundNumber: true,
+          status: true,
+          scheduledDate: true,
+          job: { jobId: true },
+          teamMembers: {
             id: true,
+            inspector: {
+              id: true,
+              team: { team_Id: true, team_name: true },
+            },
             team: { team_Id: true, team_name: true },
           },
-          team: { team_Id: true, team_name: true },
         },
-      },
-      order: { scheduledDate: 'DESC' },
-    });
+        order: { scheduledDate: 'DESC' },
+      }),
+    ]);
 
     return buildWorkListItems(allJobs, allRounds);
   }

@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import { Request } from 'express';
 import { AuthService } from './auth.service';
+import type { StaffTokenPayload } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { CreateShareCodeDto } from './dto/create-share-code.dto';
 import { LinkTokenGuard } from './link-token.guard';
@@ -24,6 +25,13 @@ export class AuthController {
   @Post('login')
   login(@Body() loginDto: LoginDto) {
     return this.authService.login(loginDto.email, loginDto.password);
+  }
+
+  // StaffGuard กัน link token ของลูกค้า/ผู้รับเหมาที่เซ็นด้วย secret เดียวกัน
+  @Post('renew')
+  @UseGuards(AuthGuard, StaffGuard)
+  renew(@Req() request: Request & { user: StaffTokenPayload }) {
+    return this.authService.renewStaffSession(request.user);
   }
 
   @Get('generate-link')

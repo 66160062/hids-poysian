@@ -3,6 +3,7 @@ import {
   PrimaryGeneratedColumn,
   Column,
   ManyToOne,
+  Index,
   JoinColumn,
   RelationId,
 } from 'typeorm';
@@ -11,6 +12,7 @@ import { SummaryTemplate } from 'src/summary-templates/entities/summary-template
 import { SummaryTemplateOption } from 'src/summary-template-options/entities/summary-template-option.entity';
 
 @Entity()
+@Index('IDX_inspection_summary_item_round', ['round'])
 export class InspectionSummaryItem {
   @PrimaryGeneratedColumn()
   itemId!: number;

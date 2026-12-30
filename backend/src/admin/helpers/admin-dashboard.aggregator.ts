@@ -1,7 +1,19 @@
 import { InspectionJob } from '../../inspection-jobs/entities/inspection-job.entity';
 import { InspectionRound } from '../../inspection-rounds/entities/inspection-round.entity';
-import { Defect, DefectStatus } from '../../defects/entities/defect.entity';
+import { DefectStatus } from '../../defects/entities/defect.entity';
 import { Team } from '../../teams/entities/team.entity';
+
+export interface DashboardDefect {
+  status: string;
+  severity: string;
+  roundId: number;
+  contractorName: string | null;
+  subCategories: {
+    name: string;
+    nameEn: string | null;
+    category: { name: string; nameEn: string | null } | null;
+  }[];
+}
 import {
   BusinessTrendOverview,
   DashboardStatusCode,
@@ -378,7 +390,10 @@ export function buildLatestRoundMap(
   return latestRoundMap;
 }
 
-export function aggregateDefects(defects: Defect[]): DefectAggregationResult {
+export function aggregateDefects(
+  defects: DashboardDefect[],
+  jobIdByRound: Map<number, number>,
+): DefectAggregationResult {
   let totalDefects = 0;
   let totalVerified = 0;
   let globalPending = 0;
@@ -406,7 +421,7 @@ export function aggregateDefects(defects: Defect[]): DefectAggregationResult {
   const jobDefectMap = new Map<number, JobDefectStats>();
 
   for (const defect of defects) {
-    const jobId = defect.round?.job?.jobId;
+    const jobId = jobIdByRound.get(defect.roundId);
     if (!jobId) continue;
 
     totalDefects++;
@@ -434,8 +449,7 @@ export function aggregateDefects(defects: Defect[]): DefectAggregationResult {
         verified: 0,
         majorCount: 0,
         minorCount: 0,
-        contractorName:
-          defect.updatedBy?.companyName ?? defect.updatedBy?.fullName ?? null,
+        contractorName: defect.contractorName,
       });
     }
 

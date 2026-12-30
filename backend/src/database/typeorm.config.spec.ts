@@ -1,10 +1,12 @@
 import { SnakeNamingStrategy } from 'typeorm-naming-strategies';
 import { buildTypeOrmOptions, ENTITIES, MIGRATIONS } from './typeorm.config';
+import { InitialSchema1764575999000 } from './migrations/1764575999000-InitialSchema';
 import { AddFeedbackBatch202612Schema1764576000000 } from './migrations/1764576000000-AddFeedbackBatch202612Schema';
 import { AddForeignKeyIndexes1764576001000 } from './migrations/1764576001000-AddForeignKeyIndexes';
 import { AddSummaryItemCustomValue1764576002000 } from './migrations/1764576002000-AddSummaryItemCustomValue';
 import { AddSummaryTemplateActiveAndOrder1764576003000 } from './migrations/1764576003000-AddSummaryTemplateActiveAndOrder';
 import { AddInspectionRoundApprovalLog1764576004000 } from './migrations/1764576004000-AddInspectionRoundApprovalLog';
+import { AddReadPathIndexes1764576005000 } from './migrations/1764576005000-AddReadPathIndexes';
 
 const makeEnvGetter =
   (env: Record<string, string | undefined>) =>
@@ -33,6 +35,12 @@ describe('buildTypeOrmOptions', () => {
     expect(options.synchronize).toBe(false);
     expect(options.migrationsRun).toBe(true);
     expect(options.ssl).toEqual({ rejectUnauthorized: false });
+    expect(options.extra).toEqual({
+      max: 10,
+      idleTimeoutMillis: 30_000,
+      connectionTimeoutMillis: 10_000,
+      keepAlive: true,
+    });
   });
 
   it('configures development defaults when NODE_ENV=development', () => {
@@ -42,8 +50,8 @@ describe('buildTypeOrmOptions', () => {
       }),
     );
 
-    expect(options.synchronize).toBe(true);
-    expect(options.migrationsRun).toBe(false);
+    expect(options.synchronize).toBe(false);
+    expect(options.migrationsRun).toBe(true);
     expect(options.ssl).toBe(false);
     expect(options.port).toBe(5432);
   });
@@ -51,8 +59,8 @@ describe('buildTypeOrmOptions', () => {
   it('configures development defaults when NODE_ENV is unset', () => {
     const options = buildTypeOrmOptions(makeEnvGetter({}));
 
-    expect(options.synchronize).toBe(true);
-    expect(options.migrationsRun).toBe(false);
+    expect(options.synchronize).toBe(false);
+    expect(options.migrationsRun).toBe(true);
     expect(options.ssl).toBe(false);
   });
 
@@ -92,7 +100,7 @@ describe('buildTypeOrmOptions', () => {
         DB_MIGRATIONS_RUN: 'true',
       }),
     );
-    expect(devMigrationsOn.synchronize).toBe(true);
+    expect(devMigrationsOn.synchronize).toBe(false);
     expect(devMigrationsOn.migrationsRun).toBe(true);
   });
 
@@ -150,11 +158,13 @@ describe('buildTypeOrmOptions', () => {
       ]),
     );
     expect(MIGRATIONS).toEqual([
+      InitialSchema1764575999000,
       AddFeedbackBatch202612Schema1764576000000,
       AddForeignKeyIndexes1764576001000,
       AddSummaryItemCustomValue1764576002000,
       AddSummaryTemplateActiveAndOrder1764576003000,
       AddInspectionRoundApprovalLog1764576004000,
+      AddReadPathIndexes1764576005000,
     ]);
   });
 });

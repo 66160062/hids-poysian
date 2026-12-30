@@ -10,9 +10,6 @@
     }
   },
   "src/admin/admin.service.spec.ts": {
-    "@typescript-eslint/no-unsafe-assignment": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-return": {
       "count": 2
     }
@@ -158,13 +155,7 @@
     }
   },
   "src/inspection-jobs/inspection-jobs.service.ts": {
-    "@typescript-eslint/no-unsafe-assignment": {
-      "count": 1
-    },
     "@typescript-eslint/no-unsafe-enum-comparison": {
-      "count": 3
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
       "count": 3
     }
   },

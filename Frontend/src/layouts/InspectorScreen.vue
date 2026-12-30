@@ -3,14 +3,18 @@
     <q-header v-if="!hideHeader" class="bg-white text-dark">
       <q-toolbar class="relative-position no-wrap">
         <template v-if="isJobPage">
-          <q-icon
-            name="arrow_back_ios_new"
+          <q-btn
+            flat
+            round
+            icon="arrow_back_ios_new"
             color="primary"
-            size="24px"
-            class="cursor-pointer q-mr-xs job-back-icon"
+            :aria-label="t('common.back')"
+            class="job-back-icon"
             @click="goBack"
           />
-          <q-toolbar-title class="text-weight-bold job-detail-title">{{ headerTitle }}</q-toolbar-title>
+          <q-toolbar-title class="text-weight-bold job-detail-title">
+            <h1 class="toolbar-heading ellipsis">{{ headerTitle }}</h1>
+          </q-toolbar-title>
           <q-btn
             v-if="isJobDetailPage"
             flat
@@ -30,8 +34,11 @@
               size="24px"
               class="q-mr-xs"
               style="flex-shrink: 0"
+              aria-hidden="true"
             />
-            <q-toolbar-title class="text-weight-bold ellipsis">{{ headerTitle }}</q-toolbar-title>
+            <q-toolbar-title class="text-weight-bold ellipsis">
+              <h1 class="toolbar-heading ellipsis">{{ headerTitle }}</h1>
+            </q-toolbar-title>
           </div>
           <div class="row items-center no-wrap" style="flex-shrink: 0">
             <LanguageToggle />
@@ -45,14 +52,23 @@
             >
               <q-badge v-if="unreadCount > 0" color="red" floating rounded>{{ unreadCount }}</q-badge>
             </q-btn>
-            <q-avatar
-              size="34px"
-              class="bg-primary text-white q-ml-sm cursor-pointer"
+            <q-btn
+              flat
+              round
+              dense
+              class="q-ml-xs"
+              :aria-label="t('nav.admin.titleProfile')"
               @click="$router.push('/inspector/profile')"
             >
-              <img v-if="currentUser?.imageUrl && !currentUser.imageUrl.includes('unknown.jpg')" :src="getImageUrl(currentUser.imageUrl) ?? ''" />
-              <span v-else>{{ currentUser?.fullName?.charAt(0).toUpperCase() || 'I' }}</span>
-            </q-avatar>
+              <q-avatar size="34px" class="bg-primary text-white">
+                <img
+                  v-if="currentUser?.imageUrl && !currentUser.imageUrl.includes('unknown.jpg')"
+                  :src="getImageUrl(currentUser.imageUrl) ?? ''"
+                  :alt="currentUser?.fullName || t('nav.admin.titleProfile')"
+                />
+                <span v-else>{{ currentUser?.fullName?.charAt(0).toUpperCase() || 'I' }}</span>
+              </q-avatar>
+            </q-btn>
           </div>
         </template>
       </q-toolbar>
@@ -232,7 +248,9 @@ const roomName = computed(() => {
   return (route.query.roomName as string) || t('nav.inspector.roomDefectFallback');
 });
 
-const hideHeader = computed(() => route.path.includes('/add-defect'));
+const hideHeader = computed(
+  () => route.path.includes('/add-defect') || route.path.includes('/verify-defect'),
+);
 </script>
 
 <style scoped>

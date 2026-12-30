@@ -1,7 +1,23 @@
 <template>
   <q-page class="report-page bg-grey-1">
 
-    <div class="q-px-md q-pb-xl">
+    <div class="q-px-md q-pt-md q-pb-xl">
+
+      <!-- Empty State -->
+      <q-card
+        v-if="!isLoading && reportSections.length === 0"
+        flat
+        bordered
+        class="info-card q-pa-xl text-center"
+      >
+        <q-icon name="assignment" size="56px" color="grey-4" class="q-mb-md" />
+        <div class="text-subtitle1 text-weight-bold text-grey-8 q-mb-xs">
+          {{ t('customer.report.emptyTitle') }}
+        </div>
+        <div class="text-body2 text-grey-6">
+          {{ t('customer.report.emptyDescription') }}
+        </div>
+      </q-card>
 
       <!-- Sections -->
       <div v-for="section in reportSections" :key="section.title" class="q-mb-lg card-stagger">
@@ -112,7 +128,7 @@ const reportSpinner = createIconSpinner('bar_chart')
 const route = useRoute()
 const { t } = useI18n()
 const { hasLinkAccess, projectId, linkToken } = useLinkAccess()
-const { reportSections, fetchReport } = useReport()
+const { reportSections, isLoading, fetchReport } = useReport()
 
 function getJobId(): number | null {
   if (hasLinkAccess.value) return projectId.value

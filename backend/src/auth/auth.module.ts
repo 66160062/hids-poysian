@@ -1,5 +1,5 @@
 import { Global, Module } from '@nestjs/common';
-import { AuthService } from './auth.service';
+import { AuthService, STAFF_TOKEN_SECONDS } from './auth.service';
 import { AuthController } from './auth.controller';
 import { UsersModule } from 'src/users/users.module';
 import { JwtModule } from '@nestjs/jwt';
@@ -30,18 +30,10 @@ import { User } from 'src/users/entities/user.entity';
     JwtModule.registerAsync({
       global: true,
       inject: [ConfigService],
-      useFactory: (config: ConfigService) => {
-        const secret = config.get<string>('JWT_SECRET');
-        if (!secret) {
-          throw new Error(
-            'JWT_SECRET is not set. Add it to backend/.env before starting the server.',
-          );
-        }
-        return {
-          secret,
-          signOptions: { expiresIn: '8h' },
-        };
-      },
+      useFactory: (config: ConfigService) => ({
+        secret: config.getOrThrow<string>('JWT_SECRET'),
+        signOptions: { expiresIn: STAFF_TOKEN_SECONDS },
+      }),
     }),
   ],
   controllers: [AuthController],

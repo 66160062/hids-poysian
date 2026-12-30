@@ -1,19 +1,28 @@
 <template>
-  <q-page class="bg-white q-pa-md" style="max-width: 480px; margin: 0 auto; padding-bottom: 80px;">
-    <div class="row items-center justify-between q-mb-md">
-      <div class="row items-center">
-        <q-btn flat round dense icon="arrow_back_ios" color="primary" @click="handleBack" />
-        <div class="text-h6 text-weight-bold text-primary q-ml-sm">{{ t('inspection.verify.title') }}</div>
+  <q-page class="bg-white q-pa-md verify-defect-page">
+    <div class="row items-center justify-between q-mb-md verify-header">
+      <div class="row items-center no-wrap">
+        <q-btn
+          flat
+          round
+          icon="arrow_back_ios_new"
+          color="primary"
+          :aria-label="t('common.back')"
+          class="back-btn"
+          @click="handleBack"
+        />
+        <h1 class="text-h6 text-weight-bold text-primary q-ml-xs toolbar-heading">
+          {{ t('inspection.verify.title') }}
+        </h1>
       </div>
       <q-btn
         v-if="defect && !isLocked"
         flat
-        dense
         no-caps
         color="primary"
         icon="edit"
         :label="t('inspection.verify.editDefect')"
-        size="sm"
+        class="edit-btn"
         @click="handleEditDefect"
       />
     </div>
@@ -42,10 +51,12 @@
         <template v-if="defect.imageUrl">
           <img
             :src="getImageUrl(defect.imageUrl)"
+            :alt="t('inspection.verify.beforeImageLabel')"
+            loading="lazy"
             style="width:100%; border-radius:14px; border:2px solid #1976D2; display:block; aspect-ratio:16/9; object-fit:cover;"
           />
           <div style="position:absolute; top:8px; left:8px;">
-            <q-badge color="red" :label="t('common.photo.before')" style="font-size:11px; font-weight:700;" />
+            <q-badge color="red" :label="t('common.photo.before')" style="font-size:12px; font-weight:700;" />
           </div>
         </template>
         <div
@@ -66,10 +77,12 @@
         <template v-if="defect.contractorImageUrl">
           <img
             :src="getImageUrl(defect.contractorImageUrl)"
+            :alt="t('inspection.verify.afterImageLabel')"
+            loading="lazy"
             style="width:100%; border-radius:14px; border:2px solid #4CAF50; display:block; aspect-ratio:16/9; object-fit:cover;"
           />
           <div style="position:absolute; top:8px; left:8px;">
-            <q-badge color="green" :label="t('common.photo.after')" style="font-size:11px; font-weight:700;" />
+            <q-badge color="green" :label="t('common.photo.after')" style="font-size:12px; font-weight:700;" />
           </div>
         </template>
         <div
@@ -92,30 +105,32 @@
       </q-card>
 
       <!-- Bottom Actions -->
-      <div v-if="!isLocked" class="fixed-bottom q-pa-md bg-white shadow-up-2 row q-gutter-x-sm">
-        <q-btn
-          unelevated
-          outline
-          color="negative"
-          icon="close"
-          :label="t('inspection.verify.fail')"
-          class="col"
-          size="md"
-          :loading="submittingAction === 'fail'"
-          :disable="Boolean(submittingAction)"
-          @click="handleFail"
-        />
-        <q-btn
-          unelevated
-          color="positive"
-          icon="check"
-          :label="t('inspection.verify.pass')"
-          class="col"
-          size="md"
-          :loading="submittingAction === 'pass'"
-          :disable="Boolean(submittingAction)"
-          @click="handlePass"
-        />
+      <div v-if="!isLocked" class="fixed-bottom verify-bottom-bar bg-white shadow-up-2">
+        <div class="verify-bottom-inner row q-gutter-x-sm">
+          <q-btn
+            unelevated
+            outline
+            color="negative"
+            icon="close"
+            :label="t('inspection.verify.fail')"
+            class="col verify-action-btn"
+            size="md"
+            :loading="submittingAction === 'fail'"
+            :disable="Boolean(submittingAction)"
+            @click="handleFail"
+          />
+          <q-btn
+            unelevated
+            color="positive"
+            icon="check"
+            :label="t('inspection.verify.pass')"
+            class="col verify-action-btn"
+            size="md"
+            :loading="submittingAction === 'pass'"
+            :disable="Boolean(submittingAction)"
+            @click="handlePass"
+          />
+        </div>
       </div>
     </template>
   </q-page>
@@ -289,4 +304,35 @@ onMounted(async () => {
 </script>
 
 <style scoped>
+.verify-defect-page {
+  max-width: 480px;
+  margin: 0 auto;
+  padding-top: calc(16px + var(--safe-top, 0px));
+  padding-bottom: calc(112px + var(--safe-bottom, 0px));
+}
+
+.back-btn {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.edit-btn {
+  min-height: 40px;
+}
+
+.verify-bottom-bar {
+  z-index: 10;
+  padding: 12px 16px calc(12px + var(--safe-bottom, 0px));
+  border-top: 1px solid #f0f0f0;
+}
+
+.verify-bottom-inner {
+  max-width: 480px;
+  margin: 0 auto;
+}
+
+.verify-action-btn {
+  min-height: 44px;
+  border-radius: 10px;
+}
 </style>

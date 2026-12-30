@@ -10,11 +10,24 @@
             size="24px"
             class="q-mr-xs"
             style="flex-shrink: 0"
+            aria-hidden="true"
           />
-          <q-toolbar-title class="text-weight-bold ellipsis">{{ currentTitle }}</q-toolbar-title>
+          <q-toolbar-title class="text-weight-bold ellipsis">
+            <h1 class="toolbar-heading ellipsis">{{ currentTitle }}</h1>
+          </q-toolbar-title>
         </div>
         <div class="row items-center no-wrap" style="flex-shrink: 0">
           <LanguageToggle />
+          <q-btn
+            flat
+            round
+            icon="dashboard_customize"
+            :color="route.path.startsWith('/admin/master-data') ? 'primary' : 'dark'"
+            :aria-label="t('nav.admin.titleMasterData')"
+            @click="$router.push('/admin/master-data')"
+          >
+            <q-tooltip>{{ t('nav.admin.titleMasterData') }}</q-tooltip>
+          </q-btn>
           <q-btn
             flat
             round
@@ -25,14 +38,23 @@
           >
             <q-badge v-if="unreadCount > 0" color="red" floating rounded>{{ unreadCount }}</q-badge>
           </q-btn>
-          <q-avatar
-            size="34px"
-            class="bg-primary text-white q-ml-sm cursor-pointer"
+          <q-btn
+            flat
+            round
+            dense
+            class="q-ml-xs"
+            :aria-label="t('nav.admin.titleProfile')"
             @click="$router.push('/admin/profile')"
           >
-            <img v-if="currentUser?.imageUrl && !currentUser.imageUrl.includes('unknown.jpg')" :src="getImageUrl(currentUser.imageUrl) ?? ''" />
-            <span v-else>{{ currentUser?.fullName?.charAt(0).toUpperCase() || 'A' }}</span>
-          </q-avatar>
+            <q-avatar size="34px" class="bg-primary text-white">
+              <img
+                v-if="currentUser?.imageUrl && !currentUser.imageUrl.includes('unknown.jpg')"
+                :src="getImageUrl(currentUser.imageUrl) ?? ''"
+                :alt="currentUser?.fullName || t('nav.admin.titleProfile')"
+              />
+              <span v-else>{{ currentUser?.fullName?.charAt(0).toUpperCase() || 'A' }}</span>
+            </q-avatar>
+          </q-btn>
         </div>
       </q-toolbar>
     </q-header>
@@ -124,7 +146,6 @@ const menuList = computed(() => {
     { name: 'work', label: t('nav.admin.menuWork'), icon: 'business_center', link: '/admin/work' },
     { name: 'users', label: t('nav.admin.menuUsers'), icon: 'group', link: '/admin/users' },
     { name: 'teams', label: t('nav.admin.menuTeams'), icon: 'groups', link: '/admin/teams' },
-    { name: 'master-data', label: t('nav.admin.menuMasterData'), icon: 'dashboard_customize', link: '/admin/master-data' },
     { name: 'business-dashboard', label: t('nav.admin.menuBusinessDashboard'), icon: 'bar_chart', link: '/admin/dashboard' },
   ];
 });
@@ -150,7 +171,10 @@ function moveIndicatorTo(el: HTMLElement) {
 function updateIndicator() {
   const activeItem = menuList.value.find((item) => isActive(item.link));
   const el = activeItem ? tabRefs.value[activeItem.name] : null;
-  if (!el) return;
+  if (!el) {
+    indicatorStyle.value = { left: '0px', width: '0px' };
+    return;
+  }
   moveIndicatorTo(el);
 }
 

@@ -4,6 +4,7 @@ import {
   Column,
   DeleteDateColumn,
   ManyToOne,
+  Index,
   JoinColumn,
 } from 'typeorm';
 import { ConstructionDailyReport } from './construction-daily-report.entity';
@@ -14,6 +15,7 @@ export enum PersonnelType {
 }
 
 @Entity('daily_personnel')
+@Index('IDX_daily_personnel_report', ['dailyReport'])
 export class DailyPersonnel {
   @PrimaryGeneratedColumn()
   personnelId!: number;

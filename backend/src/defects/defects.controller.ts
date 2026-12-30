@@ -20,15 +20,12 @@ import { UpdateDefectDto } from './dto/update-defect.dto';
 import { ContractorUpdateDefectDto } from './dto/contractor-update-defect.dto';
 import { ApiConsumes } from '@nestjs/swagger';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { memoryStorage } from 'multer';
+import { IMAGE_UPLOAD_OPTIONS } from 'src/common/uploads/image-upload.options';
 import { LinkTokenGuard } from 'src/auth/link-token.guard';
 import { RoundAccessGuard } from 'src/auth/round-access.guard';
 import { AuthGuard } from 'src/auth/auth.guard';
 import { DefectAccessGuard } from './guards/defect-access.guard';
-import {
-  REPORT_ITEM_THUMB_WIDTH,
-  StorageService,
-} from 'src/storage/storage.service';
+import { StorageService } from 'src/storage/storage.service';
 import { ReportsService } from 'src/reports/reports.service';
 import { Defect } from './entities/defect.entity';
 
@@ -41,13 +38,6 @@ type LinkTokenPayload = {
 // guard ทุกตัวบน controller นี้ (AuthGuard/DefectAccessGuard) เซ็ต request.user เสมอ
 // role ที่ได้ใช้ตัดสินว่าแก้รอบที่ SUBMITTED ได้ไหม (แอดมินได้ คนอื่นไม่ได้ — ดู DefectsService)
 type RequestWithUser = Request & { user?: { sub?: number; role?: string } };
-
-// รูปจากมือถือหลังบีบอัดฝั่ง client ไม่เกิน ~1MB เผื่อกรณีส่งต้นฉบับมาตรงๆ ไว้ที่ 15MB
-// (เดิมไม่มี limit ไฟล์ใหญ่แค่ไหนก็ถูกโหลดเข้า memory ทั้งก้อน)
-const IMAGE_UPLOAD_OPTIONS = {
-  storage: memoryStorage(),
-  limits: { fileSize: 15 * 1024 * 1024 },
-};
 
 @Controller('defects')
 export class DefectsController {
@@ -68,18 +58,14 @@ export class DefectsController {
     }
   }
 
-  // อัปโหลดทีหลัง: service เรียกหลังเช็ครอบล็อก/ซ้ำผ่านแล้ว และสร้างรูปย่อ 720px ล่วงหน้าแบบไม่บล็อก response
+  // อัปโหลดทีหลัง: service เรียกหลังเช็ครอบล็อก/ซ้ำผ่านแล้ว และสร้างรูปย่อล่วงหน้าแบบไม่บล็อก response
   private imageUploader(
     file?: Express.Multer.File,
   ): (() => Promise<string>) | undefined {
     if (!file) return undefined;
     return async () => {
       const url = await this.storageService.uploadImage(file.buffer, 'defects');
-      this.storageService.pregenerateThumbnail?.(
-        url,
-        REPORT_ITEM_THUMB_WIDTH,
-        file.buffer,
-      );
+      this.storageService.pregenerateThumbnails?.(url, file.buffer);
       return url;
     };
   }

@@ -1,5 +1,10 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
+import { DataSource, FindOneOptions } from 'typeorm';
 import { InspectionRound } from 'src/inspection-rounds/entities/inspection-round.entity';
 import { ConstructionDailyReport } from './entities/construction-daily-report.entity';
 import { DailyWorkItem } from './entities/daily-work-item.entity';
@@ -13,8 +18,34 @@ import { DailyReportImage } from './entities/daily-report-image.entity';
 import { User } from 'src/users/entities/user.entity';
 import { StorageService } from 'src/storage/storage.service';
 
+// One query per relation. A single join multiplies the rows of the six lists with each other.
+const FULL_REPORT = {
+  relations: [
+    'round',
+    'round.job',
+    'workItems',
+    'personnels',
+    'issues',
+    'accidents',
+    'machines',
+    'images',
+    'createdBy',
+  ],
+  relationLoadStrategy: 'query',
+} satisfies FindOneOptions<ConstructionDailyReport>;
+
+const parsePayload = (payload: string): CreateConstructionDailyReportDto => {
+  try {
+    return JSON.parse(payload) as CreateConstructionDailyReportDto;
+  } catch {
+    throw new BadRequestException('payload ต้องเป็น JSON ที่ถูกต้อง');
+  }
+};
+
 @Injectable()
 export class ConstructionDailyReportsService {
+  private readonly logger = new Logger(ConstructionDailyReportsService.name);
+
   constructor(
     private readonly dataSource: DataSource,
     private readonly storageService: StorageService,
@@ -29,7 +60,78 @@ export class ConstructionDailyReportsService {
     },
     userId?: number,
   ): Promise<ConstructionDailyReport> {
-    const dto = JSON.parse(payloadStr) as CreateConstructionDailyReportDto;
+    const dto = parsePayload(payloadStr);
+    const roundExists = await this.dataSource
+      .getRepository(InspectionRound)
+      .existsBy({ roundId: dto.roundId });
+    if (!roundExists) {
+      throw new NotFoundException(`ไม่พบรอบการตรวจ ID ${dto.roundId}`);
+    }
+
+    // Uploads take seconds, so they finish before the transaction takes a pool connection.
+    const { panoramaUrl, photoUrls } = await this.uploadPhotos(files);
+    let dailyReportId: number;
+    try {
+      dailyReportId = await this.saveReport(
+        dto,
+        photoWorkDetailNames,
+        panoramaUrl,
+        photoUrls,
+        userId,
+      );
+    } catch (error) {
+      await this.discardUploads([panoramaUrl, ...photoUrls]);
+      throw error;
+    }
+
+    return this.dataSource
+      .getRepository(ConstructionDailyReport)
+      .findOneOrFail({ where: { dailyReportId }, ...FULL_REPORT });
+  }
+
+  private async uploadPhotos(files: {
+    panoramaFile?: Express.Multer.File[];
+    photos?: Express.Multer.File[];
+  }): Promise<{ panoramaUrl: string | null; photoUrls: string[] }> {
+    const panorama = files?.panoramaFile?.[0];
+    const uploads = await Promise.allSettled(
+      [...(panorama ? [panorama] : []), ...(files?.photos ?? [])].map((file) =>
+        this.storageService.uploadImage(
+          file.buffer,
+          'construction_daily_reports',
+        ),
+      ),
+    );
+    const urls = uploads.flatMap((upload) =>
+      upload.status === 'fulfilled' ? [upload.value] : [],
+    );
+    const failed = uploads.find((upload) => upload.status === 'rejected');
+    if (failed) {
+      await this.discardUploads(urls);
+      throw failed.reason;
+    }
+    return panorama
+      ? { panoramaUrl: urls[0], photoUrls: urls.slice(1) }
+      : { panoramaUrl: null, photoUrls: urls };
+  }
+
+  private async discardUploads(urls: (string | null)[]): Promise<void> {
+    const results = await Promise.allSettled(
+      urls.map((url) => this.storageService.deleteFile(url)),
+    );
+    const failed = results.filter(({ status }) => status === 'rejected').length;
+    if (failed) {
+      this.logger.warn(`ลบรูปที่ไม่ได้ใช้ไม่สำเร็จ ${failed} ไฟล์`);
+    }
+  }
+
+  private saveReport(
+    dto: CreateConstructionDailyReportDto,
+    photoWorkDetailNames: string | string[],
+    panoramaUrl: string | null,
+    photoUrls: string[],
+    userId?: number,
+  ): Promise<number> {
     return this.dataSource.transaction(async (manager) => {
       // 1. ตรวจสอบว่า round มีอยู่จริง
       const round = await manager
@@ -135,11 +237,7 @@ export class ConstructionDailyReportsService {
       const images: DailyReportImage[] = [];
       let sequenceCount = 1;
 
-      if (files?.panoramaFile?.[0]) {
-        const panoramaUrl = await this.storageService.uploadImage(
-          files.panoramaFile[0].buffer,
-          'construction_daily_reports',
-        );
+      if (panoramaUrl) {
         images.push(
           manager.getRepository(DailyReportImage).create({
             dailyReport: savedReport,
@@ -151,18 +249,10 @@ export class ConstructionDailyReportsService {
         );
       }
 
-      if (files?.photos && files.photos.length > 0) {
+      if (photoUrls.length > 0) {
         const names = Array.isArray(photoWorkDetailNames)
           ? photoWorkDetailNames
           : [photoWorkDetailNames];
-        const photoUrls = await Promise.all(
-          files.photos.map((file) =>
-            this.storageService.uploadImage(
-              file.buffer,
-              'construction_daily_reports',
-            ),
-          ),
-        );
         photoUrls.forEach((url, index) => {
           images.push(
             manager.getRepository(DailyReportImage).create({
@@ -180,21 +270,7 @@ export class ConstructionDailyReportsService {
         await manager.getRepository(DailyReportImage).save(images);
       }
 
-      // 8. โหลดข้อมูลกลับมาพร้อม relations ทั้งหมด
-      return manager.getRepository(ConstructionDailyReport).findOneOrFail({
-        where: { dailyReportId: savedReport.dailyReportId },
-        relations: [
-          'round',
-          'round.job',
-          'workItems',
-          'personnels',
-          'issues',
-          'accidents',
-          'machines',
-          'images',
-          'createdBy',
-        ],
-      });
+      return savedReport.dailyReportId;
     });
   }
 
@@ -203,17 +279,7 @@ export class ConstructionDailyReportsService {
       .getRepository(ConstructionDailyReport)
       .findOne({
         where: { round: { roundId } },
-        relations: [
-          'round',
-          'round.job',
-          'workItems',
-          'personnels',
-          'issues',
-          'accidents',
-          'machines',
-          'images',
-          'createdBy',
-        ],
+        ...FULL_REPORT,
         order: { createdAt: 'DESC' },
       });
 

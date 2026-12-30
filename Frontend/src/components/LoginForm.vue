@@ -60,11 +60,17 @@
         {{ t('login.sessionExpired') }}
       </div>
 
+      <div v-if="wakingServer && loading" class="text-grey-7 text-center q-mt-sm" role="status">
+        {{ t('login.wakingServer') }}
+      </div>
+
       <div v-if="loginFailure" class="error q-mt-sm" role="alert">
         {{
-          loginFailure === 'unreachable'
-            ? t('login.serverUnreachable')
-            : t('login.invalidCredentials')
+          loginFailure === 'invalid'
+            ? t('login.invalidCredentials')
+            : loginFailure === 'timeout'
+              ? t('login.serverTimeout')
+              : t('login.serverUnreachable')
         }}
       </div>
     </q-card-section>
@@ -89,7 +95,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue';
+import { ref, onMounted, onBeforeUnmount } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { useAuthStore } from 'src/stores/useAuth';
@@ -102,14 +108,28 @@ const { t } = useI18n();
 const email = ref('');
 const password = ref('');
 const loading = ref(false);
+const wakingServer = ref(false);
 const showPassword = ref(false);
 const loginFailure = ref<LoginFailure | null>(null);
+let wakingTimer: ReturnType<typeof setTimeout> | null = null;
+
+onMounted(() => {
+  auth.warmUpServer();
+});
+
+onBeforeUnmount(() => {
+  if (wakingTimer) clearTimeout(wakingTimer);
+});
 
 const handleLogin = async () => {
   if (!email.value || !password.value || loading.value) return;
 
   loading.value = true;
+  wakingServer.value = false;
   loginFailure.value = null;
+  wakingTimer = setTimeout(() => {
+    wakingServer.value = true;
+  }, 5_000);
 
   try {
     const failure = await auth.login(email.value, password.value);
@@ -129,6 +149,11 @@ const handleLogin = async () => {
       await router.push('/dashboard');
     }
   } finally {
+    if (wakingTimer) {
+      clearTimeout(wakingTimer);
+      wakingTimer = null;
+    }
+    wakingServer.value = false;
     // ปลดปุ่มเสมอ แม้การเปลี่ยนหน้าจะพัง — ไม่งั้นปุ่มค้างหมุนจนต้องรีเฟรช
     loading.value = false;
   }

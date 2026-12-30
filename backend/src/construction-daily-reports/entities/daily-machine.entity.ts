@@ -3,12 +3,14 @@ import {
   PrimaryGeneratedColumn,
   Column,
   ManyToOne,
+  Index,
   JoinColumn,
 } from 'typeorm';
 import { ConstructionDailyReport } from './construction-daily-report.entity';
 import { MachineType } from './machine-type.entity';
 
 @Entity('daily_machine')
+@Index('IDX_daily_machine_report', ['dailyReport'])
 export class DailyMachine {
   @PrimaryGeneratedColumn()
   dailyMachineId!: number;
