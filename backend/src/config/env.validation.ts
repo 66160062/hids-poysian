@@ -36,6 +36,8 @@ export const ENV_RULES: Record<string, Rule> = {
 
   SUPABASE_URL: { required: 'always', check: url },
   SUPABASE_SERVICE_ROLE_KEY: { required: 'always' },
+  STORAGE_DRIVER: {},
+  LOCAL_PUBLIC_URL: { check: url },
 
   // Without these two, reports render from localhost and customers get links to localhost.
   FRONTEND_URL: { required: 'production', check: url },
@@ -45,6 +47,7 @@ export const ENV_RULES: Record<string, Rule> = {
   SMTP_PORT: { check: port },
   SMTP_USER: {},
   SMTP_PASS: {},
+  MAIL_DRY_RUN: { check: boolean },
 
   AI_SUMMARY_PROVIDER: {},
   GROQ_API_KEY: {},

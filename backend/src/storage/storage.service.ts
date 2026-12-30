@@ -1,6 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { createClient } from '@supabase/supabase-js';
 import { createHash } from 'crypto';
+import { promises as fs } from 'fs';
+import { dirname, resolve } from 'path';
 import sharp from 'sharp';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -9,6 +11,8 @@ const MAX_DIMENSION = 1920;
 const MAX_PASSTHROUGH_BYTES = 1024 * 1024;
 const WEBP_QUALITY = 80;
 const PUBLIC_URL_PREFIX = `/storage/v1/object/public/${BUCKET}/`;
+const LOCAL_URL_PREFIX = '/uploads/';
+const DEFAULT_LOCAL_PUBLIC_URL = 'http://localhost:3000';
 
 // รูปย่อสำหรับฝังในรายงาน PDF — ต้นฉบับเก็บที่ 1920px ซึ่งใหญ่กว่าที่เล่มใช้จริง (สูง 55mm ในกริด)
 // หลายเท่า พอคูณรูปหลายร้อยใบ ไฟล์ PDF จะทะลุเพดานอัปโหลดของ Storage (ดู ReportsService)
@@ -37,13 +41,42 @@ const EXISTS_HEAD_TIMEOUT_MS = 3_000;
 @Injectable()
 export class StorageService {
   private readonly logger = new Logger(StorageService.name);
+  private readonly driver: 'local' | 'supabase' =
+    process.env.STORAGE_DRIVER === 'local' ? 'local' : 'supabase';
+  private readonly localRoot = resolve(process.cwd(), 'uploads');
   // path รูปย่อที่ยืนยันแล้วว่ามีอยู่ใน Storage — ข้ามการ list ซ้ำทุก request (แต่ละครั้งคือ round trip ไปโซล)
   // เป็นแค่ cache ในหน่วยความจำ: รีสตาร์ทแล้วหายก็แค่เช็กใหม่รอบเดียว
   private readonly knownThumbs = new Set<string>();
-  private readonly client = createClient(
-    process.env.SUPABASE_URL ?? '',
-    process.env.SUPABASE_SERVICE_ROLE_KEY ?? '',
-  );
+  private readonly client =
+    this.driver === 'supabase'
+      ? createClient(
+          process.env.SUPABASE_URL ?? '',
+          process.env.SUPABASE_SERVICE_ROLE_KEY ?? '',
+        )
+      : null;
+
+  private get supabaseClient() {
+    if (!this.client) {
+      throw new Error('Supabase client is not initialized in local mode');
+    }
+    return this.client;
+  }
+
+  private localPublicBaseUrl(): string {
+    return (process.env.LOCAL_PUBLIC_URL || DEFAULT_LOCAL_PUBLIC_URL).replace(
+      /\/+$/,
+      '',
+    );
+  }
+
+  private localFilePath(storagePath: string): string {
+    const normalized = storagePath.replace(/^\/+/, '');
+    const full = resolve(this.localRoot, normalized);
+    if (!full.startsWith(this.localRoot)) {
+      throw new Error(`Invalid local storage path: ${storagePath}`);
+    }
+    return full;
+  }
 
   async uploadImage(buffer: Buffer, folder: string): Promise<string> {
     const outputBuffer = await this.compress(buffer);
@@ -62,6 +95,22 @@ export class StorageService {
   // ต้องเทียบ origin จริงของ URL — เดิมเช็คแค่ว่ามี path บัคเก็ตปนอยู่ในสตริง (includes) URL ของโดเมนอื่น
   // ที่ใส่ path นี้ไว้จึงผ่าน แล้วโดน redirect ออกไปเว็บภายนอกตอนย่อรูปไม่สำเร็จ (open redirect)
   static isOwnPublicUrl(url: string): boolean {
+    if (process.env.STORAGE_DRIVER === 'local') {
+      const localBase =
+        process.env.LOCAL_PUBLIC_URL || DEFAULT_LOCAL_PUBLIC_URL;
+      try {
+        const target = new URL(url);
+        const expected = new URL(localBase);
+        return (
+          (target.protocol === 'https:' || target.protocol === 'http:') &&
+          target.origin === expected.origin &&
+          target.pathname.startsWith(LOCAL_URL_PREFIX)
+        );
+      } catch {
+        return false;
+      }
+    }
+
     const base = process.env.SUPABASE_URL;
     if (!base) return false;
     try {
@@ -102,15 +151,19 @@ export class StorageService {
 
     let inputBuffer = sourceBuffer;
     if (!inputBuffer) {
-      const { data, error } = await this.client.storage
-        .from(BUCKET)
-        .download(originalPath);
-      if (error || !data) {
-        throw new Error(
-          `โหลดรูปต้นฉบับจาก Supabase Storage ไม่สำเร็จ (${originalPath}): ${error?.message ?? 'ไม่มีข้อมูล'}`,
-        );
+      if (this.driver === 'local') {
+        inputBuffer = await fs.readFile(this.localFilePath(originalPath));
+      } else {
+        const { data, error } = await this.supabaseClient.storage
+          .from(BUCKET)
+          .download(originalPath);
+        if (error || !data) {
+          throw new Error(
+            `โหลดรูปต้นฉบับจาก Supabase Storage ไม่สำเร็จ (${originalPath}): ${error?.message ?? 'ไม่มีข้อมูล'}`,
+          );
+        }
+        inputBuffer = Buffer.from(await data.arrayBuffer());
       }
-      inputBuffer = Buffer.from(await data.arrayBuffer());
     }
 
     const isReportPhoto = width === REPORT_THUMB_WIDTH;
@@ -125,18 +178,24 @@ export class StorageService {
         : pipeline.webp({ quality: this.webpQualityFor(width) })
     ).toBuffer();
 
-    // upsert เพราะอาจมีอีก request สร้างไฟล์เดียวกันแซงไปก่อน ซึ่งไม่ใช่ปัญหา ผลลัพธ์เหมือนกัน
-    const { error: uploadError } = await this.client.storage
-      .from(BUCKET)
-      .upload(thumbPath, resized, {
-        contentType: isReportPhoto ? 'image/jpeg' : 'image/webp',
-        cacheControl: '31536000',
-        upsert: true,
-      });
-    if (uploadError) {
-      throw new Error(
-        `อัปโหลดรูปย่อไป Supabase Storage ไม่สำเร็จ: ${uploadError.message}`,
-      );
+    if (this.driver === 'local') {
+      const targetFile = this.localFilePath(thumbPath);
+      await fs.mkdir(dirname(targetFile), { recursive: true });
+      await fs.writeFile(targetFile, resized);
+    } else {
+      // upsert เพราะอาจมีอีก request สร้างไฟล์เดียวกันแซงไปก่อน ซึ่งไม่ใช่ปัญหา ผลลัพธ์เหมือนกัน
+      const { error: uploadError } = await this.supabaseClient.storage
+        .from(BUCKET)
+        .upload(thumbPath, resized, {
+          contentType: isReportPhoto ? 'image/jpeg' : 'image/webp',
+          cacheControl: '31536000',
+          upsert: true,
+        });
+      if (uploadError) {
+        throw new Error(
+          `อัปโหลดรูปย่อไป Supabase Storage ไม่สำเร็จ: ${uploadError.message}`,
+        );
+      }
     }
 
     this.knownThumbs.add(thumbPath);
@@ -176,7 +235,17 @@ export class StorageService {
 
     const thumbPaths = this.thumbPathsToDelete(path, widths);
     thumbPaths.forEach((p) => this.knownThumbs.delete(p));
-    const { error } = await this.client.storage.from(BUCKET).remove(thumbPaths);
+    if (this.driver === 'local') {
+      await Promise.all(
+        thumbPaths.map((p) =>
+          fs.rm(this.localFilePath(p), { force: true }).catch(() => undefined),
+        ),
+      );
+      return;
+    }
+    const { error } = await this.supabaseClient.storage
+      .from(BUCKET)
+      .remove(thumbPaths);
     if (error) {
       this.logger.warn(
         `ลบรูปย่อออกจาก Supabase Storage ไม่สำเร็จ (${path}): ${error.message}`,
@@ -199,7 +268,17 @@ export class StorageService {
     ];
 
     paths.forEach((p) => this.knownThumbs.delete(p));
-    const { error } = await this.client.storage.from(BUCKET).remove(paths);
+    if (this.driver === 'local') {
+      await Promise.all(
+        paths.map((p) =>
+          fs.rm(this.localFilePath(p), { force: true }).catch(() => undefined),
+        ),
+      );
+      return;
+    }
+    const { error } = await this.supabaseClient.storage
+      .from(BUCKET)
+      .remove(paths);
     if (error) {
       this.logger.warn(
         `ลบไฟล์เก่าออกจาก Supabase Storage ไม่สำเร็จ (${path}): ${error.message}`,
@@ -208,13 +287,21 @@ export class StorageService {
   }
 
   private toStoragePath(publicUrl: string): string | null {
-    const idx = publicUrl.indexOf(PUBLIC_URL_PREFIX);
+    const prefix =
+      this.driver === 'local' ? LOCAL_URL_PREFIX : PUBLIC_URL_PREFIX;
+    const idx = publicUrl.indexOf(prefix);
     if (idx === -1) return null;
-    return publicUrl.slice(idx + PUBLIC_URL_PREFIX.length);
+    const relative = publicUrl.slice(idx + prefix.length);
+    if (relative.includes('..')) return null;
+    return relative;
   }
 
   private publicUrlFor(path: string): string {
-    return this.client.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
+    if (this.driver === 'local') {
+      return `${this.localPublicBaseUrl()}${LOCAL_URL_PREFIX}${path}`;
+    }
+    return this.supabaseClient.storage.from(BUCKET).getPublicUrl(path).data
+      .publicUrl;
   }
 
   // hash จาก path ต้นฉบับ ไม่ใช่ชื่อไฟล์ดิบ เพื่อให้ได้ path สั้นและไม่ชนกันข้ามโฟลเดอร์
@@ -248,6 +335,15 @@ export class StorageService {
   // เช็กผ่าน HEAD ไปที่ public URL ก่อน (วิ่งชน CDN โดยตรง เร็วกว่า storage.list ที่ต้อง query DB ของ Supabase)
   // ถ้า HEAD error/timeout หรือได้สถานะที่ไม่ใช่ 2xx/404 ค่อย fallback ไปใช้ storage.list
   private async exists(path: string): Promise<boolean> {
+    if (this.driver === 'local') {
+      try {
+        await fs.access(this.localFilePath(path));
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
     const publicUrl = this.publicUrlFor(path);
     if (typeof fetch === 'function' && /^https?:\/\//.test(publicUrl)) {
       try {
@@ -266,7 +362,7 @@ export class StorageService {
     const folder = slash === -1 ? '' : path.slice(0, slash);
     const name = slash === -1 ? path : path.slice(slash + 1);
 
-    const { data } = await this.client.storage
+    const { data } = await this.supabaseClient.storage
       .from(BUCKET)
       .list(folder, { search: name, limit: 1 });
 
@@ -281,7 +377,14 @@ export class StorageService {
   ): Promise<string> {
     const path = `${folder}/${uuidv4()}.${extension}`;
 
-    const { error } = await this.client.storage
+    if (this.driver === 'local') {
+      const targetFile = this.localFilePath(path);
+      await fs.mkdir(dirname(targetFile), { recursive: true });
+      await fs.writeFile(targetFile, buffer);
+      return this.publicUrlFor(path);
+    }
+
+    const { error } = await this.supabaseClient.storage
       .from(BUCKET)
       .upload(path, buffer, {
         contentType,
@@ -297,7 +400,8 @@ export class StorageService {
       );
     }
 
-    return this.client.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
+    return this.supabaseClient.storage.from(BUCKET).getPublicUrl(path).data
+      .publicUrl;
   }
 
   // ข้ามการ re-encode ถ้าไฟล์ที่ส่งมาเล็ก/เป็น webp อยู่แล้ว กันไม่ให้เสียคุณภาพซ้ำโดยไม่จำเป็น
